@@ -3,11 +3,11 @@
 use fdict_core::markup::*;
 use std::fmt::Write;
 
-pub fn text(head: &str, entry: &str) -> String {
+pub fn text(head: &str, lines: &[&str]) -> String {
     let plain = |s: &str| Rich::parse(&s.replace(LABEL, "(").replace(UNLABEL, ")")).text;
     let mut out = format!("{head}\n");
     let mut last = 0;
-    for line in entry.lines().filter(|l| !l.is_empty()) {
+    for line in lines {
         let (kind, rest) = (line.as_bytes()[0], &line[1..]);
         let mut f = rest.split('\t');
         let mut field = || f.next().unwrap_or("");
@@ -52,6 +52,7 @@ pub fn text(head: &str, entry: &str) -> String {
                 let gap = if number.is_empty() { "" } else { ". " };
                 writeln!(out, "   {number}{gap}{}", plain(field()))
             }
+            MAIN => writeln!(out, "\n{rest}"),
             _ => writeln!(out, "   {}", plain(rest)),
         };
     }
@@ -64,7 +65,7 @@ mod tests {
     fn prints_an_entry_as_plain_text() {
         let entry = "P/kæt/\t\t'kat|ee\nHnoun\t1\tcats\n11\t\x04archaic\x05 A \x01beast\x03animal\x02.\nXa cat\nT\t\x01kitty\x02\nE1\tLatin\n";
         assert_eq!(
-            super::text("cat", entry),
+            super::text("cat", &entry.lines().collect::<Vec<_>>()),
             "cat\nKAT-ee  /kæt/\n\nnoun (1)  cats\n   1. (archaic) A beast.\n      “a cat”\n\nsynonyms\n   kitty\n\norigin\n   1. Latin\n"
         );
     }

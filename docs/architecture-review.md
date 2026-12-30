@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Subject | Floating Dict 0.2.0 |
+| Subject | Floating Dict 0.2.1 |
 | Date | 29 December 2026, revised 30 December 2026 |
 | Status | Proposed. D4 and D8 to D11 come from the owner's trials; waiting for the owner's sign-off |
 
@@ -42,7 +42,7 @@ Not inside Hyprland. Since version 0.55 Hyprland is configured in Lua, and [its 
 | --- | --- | --- | --- |
 | D1 | No background process | A daemon that keeps the window ready | At 22 ms there is nothing to hide, and a daemon costs memory all day and can crash unseen |
 | D2 | A file format of our own, read through `mmap` | SQLite | Lookups are read-only and need one index. This opens in 15 µs and takes 330 lines |
-| D3 | Entries stored uncompressed | zstd | 252 MB of disk buys instant reads and no decompressor. Only touched pages use memory |
+| D3 | Entries stored uncompressed | zstd | 260 MB of disk buys instant reads and no decompressor. Only touched pages use memory |
 | D4 | An ordinary window | An overlay that takes the keyboard, as first built | While such an overlay is open, Hyprland gives it every click and key, so the rest of the screen stops responding. `SUPER+Q` closed the window *behind* it. The cost: with focus-follows-mouse, moving the pointer over another window moves the keyboard there, as with any window |
 | D5 | Wiktionary as the main source | WordNet alone, or an online API | It alone has etymology, IPA and links. An API would add network delay and stop working offline |
 | D6 | The query is the headword | A separate search box | One less thing on screen, and the word you typed becomes the title of what you read |

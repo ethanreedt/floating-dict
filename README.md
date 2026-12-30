@@ -4,8 +4,11 @@ A small, clean GUI for dictionary lookups including interlinks, synonyms, styliz
 
 ![The entry for "mammal"](docs/screenshot.png)
 
+[Watch the 30-second demo](demo/floating-dict-demo.mp4)
+
 `fdict` is for a quick look while you are reading. It opens as a slim page beside your text, ready to type into. You type straight into the headword, and the entry fills in below as you go. It works offline, has no background process, and shows its first frame in about 20 ms.
 
+- **Word forms.** Highlight "tentacles" and the entry for "tentacle" is on the same page.
 - **Interlinks.** Linked words are coloured, and any other word can be clicked too. Rest the pointer on a link for half a second to see a short definition without leaving the page. Go back with Alt+Left or the mouse's back button.
 - **Synonyms** and antonyms sit under the sense they belong to, with a thesaurus section grouped by meaning.
 - **Phonetics you can see.** Words are respelled in syllables, with a dot between them and the stressed ones heavier. The IPA is alongside, with US and UK apart where they differ.
@@ -31,7 +34,7 @@ One key opens it on the word you have highlighted, in any window, and closes it 
 ```ini
 # hyprland.conf
 bind = SUPER, D, exec, fdict --selection
-windowrule = move (monitor_w-window_w-20) ((monitor_h-window_h)/2), match:class fdict
+windowrule = move (monitor_w-window_w-32) ((monitor_h-window_h)/2), match:class fdict
 windowrule = no_anim on, match:class fdict
 ```
 
@@ -39,7 +42,7 @@ windowrule = no_anim on, match:class fdict
 -- hyprland.lua
 hl.bind("SUPER + D", hl.dsp.exec_cmd("fdict --selection"))
 hl.window_rule({ match = { class = "fdict" }, no_anim = true,
-                 move = { "monitor_w-window_w-20", "(monitor_h-window_h)/2" } })
+                 move = { "monitor_w-window_w-32", "(monitor_h-window_h)/2" } })
 ```
 
 The first rule opens it at the right-hand side of the screen. The second is optional: it skips Hyprland's opening animation, which takes longer than fdict does. `fdict` is an ordinary window that starts out floating, so your own keys for closing, moving, resizing and tiling work on it, and so do window rules: `pin on` would keep it above everything on every workspace, and `border_color rgb(cbb98c)` gives it a cream border to match the page.

@@ -6,7 +6,7 @@ use cairo::Context as Cairo;
 use fdict_core::markup::*;
 use pango::{AttrColor, AttrFontDesc, AttrList, FontDescription, Layout, SCALE, Style, Weight, prelude::FontMapExt};
 use rustix::fs::{MemfdFlags, memfd_create};
-use std::{f64::consts::PI, fs::File, io::Write, os::fd::IntoRawFd, str::Lines};
+use std::{f64::consts::PI, fs::File, io::Write, os::fd::IntoRawFd};
 
 pub const PAD: f64 = 26.0;
 pub const HEADER: f64 = 72.0;
@@ -204,6 +204,9 @@ impl Paragraph<'_> {
         for (start, end) in r.labels {
             self.style(at + start, at + end, Italic, self.ui.config.muted);
         }
+        for (start, end) in r.italics {
+            self.style(at + start, at + end, Italic, color);
+        }
         for (start, end, target) in r.links {
             self.style(at + start, at + end, face, self.ui.config.link);
             self.links.push(Link { start: at + start, end: at + end, target });
@@ -243,20 +246,22 @@ pub struct Block {
 /// One entry, laid out only as far down as anyone has looked: the longest
 /// entries have hundreds of paragraphs, and a keystroke pays for one screen.
 pub struct Entry {
-    lines: Lines<'static>,
+    lines: std::vec::IntoIter<&'static str>,
     width: f64,
     pub blocks: Vec<Block>,
     /// Height laid out so far.
     height: f64,
     section: Section,
+    /// The kind of the last line laid out.
+    last: u8,
     /// Sections this entry has, and the top of each once it is laid out.
     pub sections: Vec<(Section, Option<f64>)>,
 }
 
 impl Entry {
-    pub fn new(source: &'static str, width: f64) -> Entry {
+    pub fn new(lines: Vec<&'static str>, width: f64) -> Entry {
         let mut sections: Vec<(Section, Option<f64>)> = Vec::new();
-        for line in source.lines().filter(|l| !l.is_empty()) {
+        for line in &lines {
             let s = Section::of(line.as_bytes()[0]);
             if sections.last().is_none_or(|l| l.0 != s) {
                 sections.push((s, None));
@@ -265,16 +270,14 @@ impl Entry {
         if let Some(first) = sections.first_mut() {
             first.1 = Some(0.0);
         }
-        Entry { lines: source.lines(), width, blocks: Vec::new(), height: 0.0, section: Section::Definitions, sections }
+        Entry { lines: lines.into_iter(), width, blocks: Vec::new(), height: 0.0, section: Section::Definitions, last: PRON, sections }
     }
 
     /// Lays out until `done` or the end of the entry.
     fn extend(&mut self, ui: &Ui, done: impl Fn(&Entry) -> bool) {
         while !done(self) {
             let Some(line) = self.lines.next() else { return };
-            if !line.is_empty() {
-                self.push(ui, line);
-            }
+            self.push(ui, line);
         }
     }
 
@@ -296,12 +299,15 @@ impl Entry {
         let c = &ui.config;
 
         let section = Section::of(kind);
-        if section != self.section {
+        if kind == MAIN {
+            // Another entry begins, so its definitions need no title.
+            self.section = section;
+        } else if section != self.section {
             self.section = section;
             self.height += 20.0;
             let top = self.height;
             if let Some(s) = self.sections.iter_mut().find(|s| s.0 == section) {
-                s.1 = Some(top);
+                s.1.get_or_insert(top);
             }
             let mut p = ui.paragraph(BodySemibold);
             p.span(section.name(), BodySemibold, c.text);
@@ -319,7 +325,9 @@ impl Entry {
                 if !accent.is_empty() {
                     p.span(&format!("\u{2002}{accent}"), Small, c.muted);
                 }
-                self.add(p, 0.0, 0.0, None);
+                // A second one belongs to what is below it, not above.
+                let gap = if matches!(self.last, PRON | MAIN) { 0.0 } else { 14.0 };
+                self.add(p, 0.0, gap, None);
             }
             POS => {
                 let (name, etymology, forms) = (field(), field(), field());
@@ -365,6 +373,11 @@ impl Entry {
                 let numbered = !number.is_empty();
                 self.add(p, if numbered { INDENT } else { 0.0 }, 7.0, numbered.then_some((number, ui)));
             }
+            MAIN => {
+                let mut p = ui.paragraph(Head);
+                p.span(rest, Head, c.text);
+                self.add(p, 0.0, 18.0, None);
+            }
             RELATED => {
                 let mut p = ui.paragraph(Body);
                 p.rich(rest, Body, c.muted);
@@ -372,6 +385,7 @@ impl Entry {
             }
             _ => {}
         }
+        self.last = kind;
     }
 
     /// Adds a paragraph in line with the text of the one above.

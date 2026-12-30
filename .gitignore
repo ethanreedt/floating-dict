@@ -1,1 +1,5 @@
 /target
+/demo/*.flac
+/demo/*.ogg
+# Recordings of the whole screen, before cropping.
+/demo/20*.mp4

@@ -39,7 +39,7 @@
 
   <path class="file" d="M250 350h132l18 18v74h-150z"/>
   <text class="t" x="264" y="376">en.fdict</text>
-  <text class="s" x="264" y="398">1,395,300 headwords</text><text class="s" x="264" y="416">252 MB, read-only</text>
+  <text class="s" x="264" y="398">1,395,300 headwords</text><text class="s" x="264" y="416">260 MB, read-only</text>
   <path class="l" d="M325 292V348"/>
   <text class="s" x="40" y="482">~/.cache/fdict/sources holds the downloads.</text>
   <text class="s" x="40" y="502">~/.local/share/fdict holds the dictionary.</text>

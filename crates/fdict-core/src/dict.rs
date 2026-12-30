@@ -10,7 +10,7 @@
 //! does not depend on dictionary size, and every read is bounds-checked, so a
 //! damaged file can panic but never read out of bounds.
 
-use crate::fold;
+use crate::{fold, markup::MAIN};
 use std::{cmp::Reverse, fs::File, io, path::Path, thread};
 
 const MAGIC: &[u8; 8] = b"FDICT\0\0\x01";
@@ -104,6 +104,21 @@ impl Dict {
     pub fn entry(&self, i: usize) -> &str {
         let r = self.raw(i);
         self.str(r.entry, r.entry_len)
+    }
+
+    /// The lines of an entry. If it only points to other words, theirs follow,
+    /// each after a [`MAIN`] line.
+    pub fn lines(&self, i: usize) -> Vec<&str> {
+        let mut lines: Vec<&str> = Vec::new();
+        for line in self.entry(i).lines().filter(|l| !l.is_empty()) {
+            lines.push(line);
+            if line.as_bytes()[0] == MAIN
+                && let Some(main) = self.find(&line[1..])
+            {
+                lines.extend(self.entry(main).lines().filter(|l| !l.is_empty() && l.as_bytes()[0] != MAIN));
+            }
+        }
+        lines
     }
 
     /// First record in `from..` whose key fails `before`.

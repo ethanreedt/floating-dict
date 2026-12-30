@@ -75,6 +75,8 @@ fn build(sources: &std::path::Path, output: &std::path::Path) -> io::Result<()> 
     let mut parts = parse_dump(dump)?;
     parts.sort_unstable_by(|a, b| (&a.head, a.seq).cmp(&(&b.head, b.seq)));
     step(&format!("parsed {} Wiktionary entries", parts.len()));
+    let explained = wiktionary::explain_origins(&mut parts);
+    step(&format!("filled out {explained} bare origins"));
 
     let groups: Vec<&[Part]> = parts.chunk_by(|a, b| a.head == b.head).collect();
     let mut ranks: HashMap<String, u8> = HashMap::with_capacity(groups.len());
@@ -82,11 +84,13 @@ fn build(sources: &std::path::Path, output: &std::path::Path) -> io::Result<()> 
         let r = ranks.entry(fold(&g[0].head)).or_default();
         *r = (*r).max(rank(g, &frequency));
     }
+    let main = main_words(&groups, &ranks);
+    step(&format!("found the main word for {} others", main.len()));
     let cores = thread::available_parallelism().map_or(4, |n| n.get());
     let mut records: Vec<Record> = thread::scope(|s| {
         let work: Vec<_> = groups
             .chunks(groups.len().div_ceil(cores).max(1))
-            .map(|chunk| s.spawn(|| chunk.iter().map(|g| assemble(g, &thesaurus, &frequency, &ranks)).collect::<Vec<_>>()))
+            .map(|chunk| s.spawn(|| chunk.iter().map(|g| assemble(g, &thesaurus, &frequency, &ranks, &main)).collect::<Vec<_>>()))
             .collect();
         work.into_iter().flat_map(|w| w.join().unwrap()).collect()
     });
@@ -187,7 +191,58 @@ fn rank(parts: &[Part], frequency: &HashMap<String, u32>) -> u8 {
     score.clamp(0.0, 255.0) as u8
 }
 
-fn assemble(parts: &[Part], thesaurus: &wordnet::Thesaurus, frequency: &HashMap<String, u32>, ranks: &HashMap<String, u8>) -> Record {
+/// For each headword that says nothing except what it is a form of, the words
+/// to show with it: "Shoggoths" leads by way of "Shoggoth" to "shoggoth".
+fn main_words<'a>(groups: &[&'a [Part]], ranks: &HashMap<String, u8>) -> HashMap<&'a str, Vec<&'a str>> {
+    /// "Ran" is also a form of "rin", but nobody means that.
+    const MUCH_RARER: u8 = 40;
+    /// "PC" stands for too many things to show them all.
+    const TOO_MANY: usize = 3;
+    let all: HashMap<&str, &[Part]> = groups.iter().map(|g| (g[0].head.as_str(), *g)).collect();
+    let pointer = |head: &str| all.get(head).filter(|g| g.iter().all(|p| !p.points_to.is_empty()));
+
+    let mut found = HashMap::new();
+    for g in groups.iter().filter(|g| pointer(&g[0].head).is_some()) {
+        let mut seen = vec![g[0].head.as_str()];
+        let mut main: Vec<&str> = Vec::new();
+        let mut next = 0;
+        while let Some(&head) = seen.get(next) {
+            next += 1;
+            let Some(parts) = pointer(head) else {
+                main.push(head);
+                continue;
+            };
+            // "Hits" is a form of "hit" first, and an old spelling of "its" second.
+            let forms = parts.iter().any(|p| p.inflection);
+            let words = parts.iter().filter(|p| p.inflection == forms).flat_map(|p| &p.points_to);
+            let mut known = words.filter_map(|w| Some(*all.get_key_value(w.as_str())?.0)).peekable();
+            // The trail ends here: the word it points to has no entry.
+            if known.peek().is_none() && next > 1 {
+                main.push(head);
+            }
+            for word in known {
+                if !seen.contains(&word) {
+                    seen.push(word);
+                }
+            }
+        }
+        let rank = |w: &str| ranks.get(&fold(w)).copied().unwrap_or(0);
+        let best = main.iter().map(|w| rank(w)).max().unwrap_or(0);
+        if (1..=TOO_MANY).contains(&main.len()) {
+            main.retain(|w| rank(w) + MUCH_RARER >= best);
+            found.insert(seen[0], main);
+        }
+    }
+    found
+}
+
+fn assemble(
+    parts: &[Part],
+    thesaurus: &wordnet::Thesaurus,
+    frequency: &HashMap<String, u32>,
+    ranks: &HashMap<String, u8>,
+    main: &HashMap<&str, Vec<&str>>,
+) -> Record {
     let head = &parts[0].head;
     let several = parts.iter().any(|p| p.etymology != parts[0].etymology);
     let mut entry = String::new();
@@ -242,6 +297,7 @@ fn assemble(parts: &[Part], thesaurus: &wordnet::Thesaurus, frequency: &HashMap<
     if !related.is_empty() {
         line(RELATED, &related.iter().map(|w| w.0).collect::<Vec<_>>().join(", "));
     }
+    main.get(head.as_str()).into_iter().flatten().for_each(|w| line(MAIN, w));
 
     Record { key, head: head.clone(), rank: rank(parts, frequency), entry }
 }
@@ -280,6 +336,46 @@ mod tests {
     fn dead_links_become_plain_text() {
         let ranks = HashMap::from([("cat".to_owned(), 9)]);
         assert_eq!(resolve("\x01Cats\x03cat\x02 and \x01dogs\x03dog\x02.", &ranks), "\x01Cats\x03cat\x02 and dogs.");
+    }
+
+    #[test]
+    fn a_pure_word_form_leads_to_its_main_word() {
+        let part = |word: &str, senses: &str| {
+            let json = format!(r#"{{"word":"{word}","pos":"noun","senses":[{senses}]}}"#);
+            wiktionary::parse(json.as_bytes(), 0).unwrap().unwrap()
+        };
+        let form = |of: &str| format!(r#"{{"glosses":["plural of {of}"],"form_of":[{{"word":"{of}"}}]}}"#);
+        let other = |of: &str| format!(r#"{{"glosses":["Alternative form of {of}."],"alt_of":[{{"word":"{of}"}}]}}"#);
+        let own = r#"{"glosses":["A thing."]}"#;
+        let words = [
+            vec![part("Shoggoths", &form("Shoggoth"))],
+            vec![part("Shoggoth", &other("shoggoth"))],
+            vec![part("shoggoth", own)],
+            // Has a meaning of its own, so it stands alone.
+            vec![part("glasses", &format!("{own},{}", form("shoggoth")))],
+            vec![part("leaves", &form("leaf")), part("leaves", &form("leave"))],
+            vec![part("leaf", own)],
+            vec![part("leave", own)],
+            vec![part("ran", &form("run")), part("ran", &form("rin"))],
+            vec![part("run", own)],
+            vec![part("rin", own)],
+            // Point at each other, or nowhere.
+            vec![part("here", &other("there"))],
+            vec![part("there", &other("here"))],
+            vec![part("lost", &form("nowhere"))],
+            vec![part("PC", &["shoggoth", "leaf", "leave", "run"].map(other).join(","))],
+            vec![part("lief", r#"{"glosses":["UK standard spelling of leaf."]}"#)],
+            vec![part("liefs", &form("lief"))],
+            vec![part("respelling", r#"{"glosses":["A new spelling of leaf."]}"#)],
+            vec![part("losts", &form("lost"))],
+            vec![part("runs", &other("leave")), part("runs", &form("run"))],
+            vec![part("lf", r#"{"glosses":["Abbreviation of leaf."],"alt_of":[{"word":"leaf"}],"tags":["abbreviation"]}"#)],
+        ];
+        let groups: Vec<&[Part]> = words.iter().map(Vec::as_slice).collect();
+        let ranks = HashMap::from([("run", 200), ("rin", 20), ("leaf", 90), ("leave", 120), ("shoggoth", 5)].map(|(w, r)| (w.to_owned(), r)));
+        let mut found: Vec<_> = main_words(&groups, &ranks).into_iter().collect();
+        found.sort();
+        assert_eq!(found, [("Shoggoth", vec!["shoggoth"]), ("Shoggoths", vec!["shoggoth"]), ("leaves", vec!["leaf", "leave"]), ("lief", vec!["leaf"]), ("liefs", vec!["leaf"]), ("losts", vec!["lost"]), ("ran", vec!["run"]), ("runs", vec!["run"])]);
     }
 
     #[test]

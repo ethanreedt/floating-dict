@@ -18,6 +18,9 @@ pub const THESAURUS: u8 = b'T';
 pub const ORIGIN: u8 = b'E';
 /// Related and derived words.
 pub const RELATED: u8 = b'R';
+/// In an entry that only points to another, such as "plural of cat": the word
+/// whose entry belongs after it.
+pub const MAIN: u8 = b'M';
 
 /// `LINK text END` or `LINK text TO target END`.
 pub const LINK: char = '\x01';
@@ -26,6 +29,9 @@ pub const TO: char = '\x03';
 /// `LABEL text UNLABEL`: usage labels such as "archaic".
 pub const LABEL: char = '\x04';
 pub const UNLABEL: char = '\x05';
+/// `ITALIC text UPRIGHT`: words of other languages.
+pub const ITALIC: char = '\x06';
+pub const UPRIGHT: char = '\x07';
 
 /// Text with its markup taken out and turned into byte ranges.
 #[derive(Default, Debug, PartialEq)]
@@ -34,6 +40,7 @@ pub struct Rich {
     /// `(start, end, target)`
     pub links: Vec<(usize, usize, String)>,
     pub labels: Vec<(usize, usize)>,
+    pub italics: Vec<(usize, usize)>,
 }
 
 impl Rich {
@@ -49,13 +56,14 @@ impl Rich {
         let mut target: Option<String> = None;
         for c in src.chars() {
             match c {
-                LINK | LABEL => (start, target) = (self.text.len(), None),
+                LINK | LABEL | ITALIC => (start, target) = (self.text.len(), None),
                 TO => target = Some(String::new()),
                 END => {
                     let t = target.take().unwrap_or_else(|| self.text[start..].to_owned());
                     self.links.push((start, self.text.len(), t));
                 }
                 UNLABEL => self.labels.push((start, self.text.len())),
+                UPRIGHT => self.italics.push((start, self.text.len())),
                 c => target.as_mut().unwrap_or(&mut self.text).push(c),
             }
         }

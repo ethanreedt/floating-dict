@@ -130,7 +130,7 @@ fn print_entry(dict: io::Result<Dict>, path: &Path, word: &str, raw: bool) -> Ex
         }
         return ExitCode::FAILURE;
     };
-    let text = if raw { dict.entry(i).to_owned() } else { print::text(dict.head(i), dict.entry(i)) };
+    let text = if raw { dict.entry(i).to_owned() } else { print::text(dict.head(i), &dict.lines(i)) };
     // Piping into `head` closes the pipe early; that is not an error.
     let _ = io::stdout().write_all(text.as_bytes());
     ExitCode::SUCCESS

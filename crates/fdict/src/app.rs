@@ -127,7 +127,7 @@ impl App {
         self.scroll = 0.0;
         self.point_at(None);
         let width = self.areas().text();
-        self.entry = self.dict.zip(self.hits.get(self.chosen)).map(|(d, &hit)| Entry::new(d.entry(hit), width));
+        self.entry = self.dict.zip(self.hits.get(self.chosen)).map(|(d, &hit)| Entry::new(d.lines(hit), width));
     }
 
     fn go(&mut self, word: &str) {
@@ -311,8 +311,12 @@ impl App {
 
     /// Shows what the active link means.
     pub fn explain(&mut self) -> Outcome {
-        let entry = self.active_link().zip(self.dict).and_then(|(word, d)| Some(d.entry(d.find(&word)?)));
-        self.note = entry.and_then(gist);
+        self.note = self.active_link().zip(self.dict).and_then(|(word, d)| {
+            let entry = d.entry(d.find(&word)?);
+            // For "plural of cat", what a cat is says more.
+            let main = entry.lines().find_map(|l| l.strip_prefix(MAIN as char)).and_then(|w| d.find(w));
+            gist(main.map_or(entry, |i| d.entry(i)))
+        });
         if self.note.is_some() { Redraw } else { Nothing }
     }
 
@@ -428,10 +432,11 @@ mod tests {
         let long = (1..90).map(|n| format!("1{n}\tan \x01animal\x02 of kind {n}\n")).collect::<String>();
         let entry = |w: &str| match w {
             "cat" => "Hnoun\t\tcats\n11\tA small \x01mammal\x02 with fur.\nTpet\t\x01kitty\x02\nE\tFrom Latin.\n".to_owned(),
+            "felines" => "Hnoun\t\t\n11\tplural of \x01cat\x02\nMcat\n".to_owned(),
             "mammal" => format!("Hnoun\t\t\n{long}E\tFrom Latin.\n"),
             _ => format!("Hnoun\t\t\n11\t{w}\n"),
         };
-        let mut records: Vec<Record> = ["cat", "catalogue", "fur", "mammal", "animal", "kitty"]
+        let mut records: Vec<Record> = ["cat", "catalogue", "felines", "fur", "mammal", "animal", "kitty"]
             .iter()
             .map(|w| Record { key: fold(w), head: w.to_string(), rank: 1, entry: entry(w) })
             .collect();
@@ -557,6 +562,22 @@ mod tests {
         assert!(a.choices().is_empty() && a.areas().top < typing);
         a.visit("cat");
         assert!(a.choices().is_empty());
+    }
+
+    #[test]
+    fn a_word_form_brings_its_main_word_with_it() {
+        let mut a = app();
+        a.visit("felines");
+        assert_eq!(a.word(), Some("felines"));
+        // Down to the main word's origin, which only a full layout reaches.
+        a.key(Key::Text("o"), true, false);
+        draw(&mut a);
+        let entry = a.entry.as_ref().unwrap();
+        let links: Vec<&str> = entry.blocks.iter().flat_map(|b| &b.links).map(|l| l.target.as_str()).collect();
+        assert_eq!(links, ["cat", "mammal", "kitty"]);
+        assert!(entry.sections.iter().all(|s| s.1.is_some()));
+        let d = a.dict.unwrap();
+        assert_eq!(d.lines(d.find("felines").unwrap()).len(), 2 + 1 + 4);
     }
 
     #[test]
