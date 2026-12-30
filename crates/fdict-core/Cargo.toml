@@ -1,0 +1,10 @@
+[package]
+name = "fdict-core"
+description = "Dictionary file format, search and entry markup shared by fdict and fdict-build"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+memmap2 = "0.9"

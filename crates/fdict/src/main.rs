@@ -1,0 +1,146 @@
+//! A small floating dictionary for Wayland.
+
+mod app;
+mod config;
+mod field;
+mod print;
+mod view;
+mod wayland;
+
+use fdict_core::Dict;
+use std::{
+    env, io,
+    os::unix::net::UnixDatagram,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    time::Instant,
+};
+
+const USAGE: &str = "\
+Usage: fdict [OPTIONS] [WORD]
+
+Opens a dictionary window. Run it again to close it, or to bring it to you if
+you have moved on, so one key can do it all. With WORD, opens there, or shows
+WORD in the open window.
+
+  -p, --print       print WORD's entry in the terminal
+      --raw         print WORD's entry as stored
+      --dict FILE   read FILE  [~/.local/share/fdict/en.fdict]
+  -h, --help
+  -V, --version";
+
+const VERSION: &str = concat!("\
+fdict ", env!("CARGO_PKG_VERSION"), "
+Definitions, pronunciations and origins from Wiktionary (CC BY-SA 4.0),
+extracted by wiktextract. Synonyms from Wiktionary and Open English WordNet
+(CC BY 4.0). Word frequencies from FrequencyWords (CC BY-SA 4.0).
+Set in EB Garamond (SIL Open Font License 1.1).");
+
+#[derive(PartialEq)]
+enum Mode {
+    Window,
+    Print,
+    Raw,
+}
+
+fn main() -> ExitCode {
+    let start = Instant::now();
+    let mut mode = Mode::Window;
+    let mut path = fdict_core::default_dict_path();
+    let mut words: Vec<String> = Vec::new();
+    let mut args = env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "-p" | "--print" => mode = Mode::Print,
+            "--raw" => mode = Mode::Raw,
+            "--dict" => match args.next() {
+                Some(file) => path = file.into(),
+                None => return usage_error("--dict needs a file"),
+            },
+            "-h" | "--help" => return say(USAGE),
+            "-V" | "--version" => return say(VERSION),
+            "--" => words.extend(args.by_ref()),
+            flag if flag.starts_with('-') && flag.len() > 1 => return usage_error(&format!("unknown option {flag}")),
+            word => words.push(word.to_owned()),
+        }
+    }
+    let word = words.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+
+    let dict = Dict::open(&path);
+    if matches!(mode, Mode::Print | Mode::Raw) {
+        return print_entry(dict, &path, &word, mode == Mode::Raw);
+    }
+
+    let socket = match single_instance(&word) {
+        Some(socket) => socket,
+        None => return ExitCode::SUCCESS,
+    };
+    let dict: Option<&'static Dict> = match dict {
+        Ok(d) => Some(Box::leak(Box::new(d))),
+        Err(e) => {
+            eprintln!("fdict: {}: {e}", path.display());
+            None
+        }
+    };
+    let config = config::Config::load();
+    let size = (config.width, config.height);
+    let mut app = app::App::new(dict, config);
+    if !word.is_empty() {
+        app.visit(&word);
+    }
+    match wayland::run(app, size, socket, start) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("fdict: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn say(text: &str) -> ExitCode {
+    println!("{text}");
+    ExitCode::SUCCESS
+}
+
+fn usage_error(why: &str) -> ExitCode {
+    eprintln!("fdict: {why}\n\n{USAGE}");
+    ExitCode::from(2)
+}
+
+fn print_entry(dict: io::Result<Dict>, path: &Path, word: &str, raw: bool) -> ExitCode {
+    use std::io::Write;
+    let dict = match dict {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("fdict: {}: {e}\n{}", path.display(), app::NO_DICTIONARY);
+            return ExitCode::FAILURE;
+        }
+    };
+    let Some(i) = dict.find(word) else {
+        let near: Vec<&str> = dict.search(word, 5).0.into_iter().map(|i| dict.head(i)).collect();
+        eprintln!("fdict: no entry for “{word}”");
+        if !near.is_empty() {
+            eprintln!("Close to it: {}", near.join(", "));
+        }
+        return ExitCode::FAILURE;
+    };
+    let text = if raw { dict.entry(i).to_owned() } else { print::text(dict.head(i), dict.entry(i)) };
+    // Piping into `head` closes the pipe early; that is not an error.
+    let _ = io::stdout().write_all(text.as_bytes());
+    ExitCode::SUCCESS
+}
+
+/// Hands `word` to a running fdict and returns `None`, or returns the socket
+/// on which this one should listen. An empty word tells the other to close
+/// or, if it does not have the keyboard, to come forward.
+fn single_instance(word: &str) -> Option<Option<UnixDatagram>> {
+    let Some(dir) = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else { return Some(None) };
+    let display = env::var("WAYLAND_DISPLAY").unwrap_or_default().replace('/', "_");
+    let path = dir.join(format!("fdict-{display}.sock"));
+    if UnixDatagram::unbound().is_ok_and(|s| s.send_to(word.as_bytes(), &path).is_ok()) {
+        return None;
+    }
+    // Nobody is listening, so any file there is left over from a crash.
+    let _ = std::fs::remove_file(&path);
+    Some(UnixDatagram::bind(&path).ok())
+}

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Floating Dict
+GenericName=Dictionary
+Comment=Look up definitions, pronunciations, synonyms and origins
+Exec=fdict
+Icon=accessories-dictionary
+Categories=Utility;Dictionary;
+Keywords=dictionary;thesaurus;define;word;etymology;synonym;
+StartupNotify=false

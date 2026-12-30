@@ -1,0 +1,28 @@
+# ~/.config/fdict/config
+# Every line is optional. These are the defaults.
+
+# cream or dark
+theme = cream
+
+# The size it opens at.
+width = 720
+height = 480
+
+# Rounded corners, on desktops that leave the window's edge to the program.
+# Hyprland draws its own; see decoration:rounding there.
+radius = 12
+
+# Any installed family, with others to fall back on. EB Garamond comes with
+# fdict. Pick one with phonetic letters: Gentium, Charis and Noto Serif do.
+font = EB Garamond, serif
+size = 13.5
+
+# Single colours, on top of the theme.
+#bg = #f7efda
+#index = #efe4c8
+#raised = #e3d4ab
+#line = #cbb98c
+#text = #2a2118
+#muted = #6b5a45
+#link = #1f4f7a
+#caret = #8c2f39

@@ -1,0 +1,15 @@
+[package]
+name = "fdict"
+description = "A small floating dictionary for Wayland"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+fdict-core.workspace = true
+cairo-rs = "0.22"
+pango = { version = "0.22", features = ["v1_56"] }
+rustix = { version = "1", features = ["fs"] }
+pangocairo = "0.22"
+smithay-client-toolkit = { version = "0.21", default-features = false, features = ["calloop", "xkbcommon"] }

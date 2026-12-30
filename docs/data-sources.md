@@ -1,0 +1,24 @@
+# Data sources
+
+`tools/fetch-sources.sh` downloads all three to `~/.cache/fdict/sources`. `--refresh` fetches them again.
+
+| Source | Used for | Version | Licence |
+| --- | --- | --- | --- |
+| [Wiktionary](https://en.wiktionary.org), as extracted by [wiktextract](https://github.com/tatuylonen/wiktextract) and published at [kaikki.org](https://kaikki.org/dictionary/English/) | Definitions, examples, links, IPA, etymology, synonyms, related words | 30 October 2026, 1,497,827 entries used | CC BY-SA 4.0 and GFDL |
+| [Open English WordNet](https://github.com/globalwordnet/english-wordnet) | Synonyms grouped by meaning | 2026 edition, 91,522 lemmas with synonyms | CC BY 4.0 |
+| [FrequencyWords](https://github.com/hermitdave/FrequencyWords) (OpenSubtitles 2018) | Ordering matches, common words first | 1,656,996 counts | CC BY-SA 4.0 |
+
+## If you share the dictionary
+
+`en.fdict` is adapted from Wiktionary, so sharing it means crediting the sources above and keeping it under CC BY-SA 4.0. This does not affect the code, and using the dictionary yourself needs nothing. `fdict --version` prints the credits.
+
+## What the build changes
+
+- **Links** to words with no entry become plain text. Links to other languages' sections are dropped, so "Latin *dictio*" does not lead to an English page.
+- **Examples** are cut to one per sense: a made-up example if there is one, otherwise the shortest quotation, up to 150 characters.
+- **Etymologies** lose the flattened family tree some start with, and the list of foreign cognates some end with. The prose stays.
+- **Pronunciations** are cut to one American and one British, or a single one if they sound alike.
+- **Related words** are cut to the 30 best known.
+- **Respellings** are ours. They are worked out from the IPA, and left out if it contains a sound English does not have.
+- **WordNet** only adds synonyms. A word that is in WordNet but not Wiktionary has no entry.
+- **Rank** comes from the frequency list plus the number of senses and translations. Inflected forms and capitalised spellings rank a little lower.
