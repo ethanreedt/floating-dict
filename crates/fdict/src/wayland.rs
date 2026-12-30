@@ -4,6 +4,7 @@
 use crate::{
     app::{App, Key, Outcome},
     config::MIN_SIZE,
+    highlight::Highlight,
 };
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData},
@@ -15,6 +16,7 @@ use smithay_client_toolkit::{
             EventLoop, Interest, LoopHandle, Mode, PostAction,
             generic::Generic,
             timer::{TimeoutAction, Timer},
+            RegistrationToken,
         },
         calloop_wayland_source::WaylandSource,
         client::{
@@ -51,6 +53,9 @@ use std::{
     os::unix::net::UnixDatagram,
     time::{Duration, Instant},
 };
+
+/// How long the pointer rests on a link before it is explained.
+const REST: Duration = Duration::from_millis(500);
 
 /// What it takes to open a window.
 struct Shell {
@@ -93,16 +98,17 @@ impl Drop for Shown {
     }
 }
 
-struct State {
-    app: App,
+pub struct State {
+    pub app: App,
     registry: RegistryState,
-    seats: SeatState,
+    pub seats: SeatState,
     outputs: OutputState,
     shm: Shm,
     pool: SlotPool,
     shell: Shell,
     shown: Shown,
-    handle: LoopHandle<'static, State>,
+    pub handle: LoopHandle<'static, State>,
+    pub highlight: Option<Highlight>,
     queue: QueueHandle<State>,
     scale: f64,
     size: (u32, u32),
@@ -115,17 +121,22 @@ struct State {
     configured: bool,
     /// The compositor has not shown the last frame yet.
     waiting: bool,
-    dirty: bool,
+    /// The first word to show is still on its way.
+    pub held: bool,
+    pub dirty: bool,
     /// The first frame has been on screen.
     placed: bool,
     quit: bool,
+    /// The link last seen under the pointer, and the clock running on it.
+    resting: (Option<(usize, usize)>, Option<RegistrationToken>),
     /// Set by `FDICT_TRACE`: report how long frames take.
     trace: Option<Instant>,
 }
 
-/// Opens the window and runs until it is closed. `socket` delivers words from
-/// later invocations; an empty message is the key being pressed again.
-pub fn run(app: App, size: (u32, u32), socket: Option<UnixDatagram>, start: Instant) -> Result<(), Box<dyn Error>> {
+/// Opens the window and runs until it is closed. With `follow`, it looks up
+/// whatever is highlighted elsewhere. `socket` delivers words from
+/// later invocations; an empty message closes the window.
+pub fn run(app: App, size: (u32, u32), follow: bool, socket: Option<UnixDatagram>, start: Instant) -> Result<(), Box<dyn Error>> {
     let conn = Connection::connect_to_env().map_err(|e| format!("cannot reach a Wayland compositor: {e}"))?;
     let (globals, events) = registry_queue_init::<State>(&conn)?;
     let queue = events.handle();
@@ -149,12 +160,10 @@ pub fn run(app: App, size: (u32, u32), socket: Option<UnixDatagram>, start: Inst
             let mut buffer = [0; 1024];
             while let Ok(n) = socket.recv(&mut buffer) {
                 match std::str::from_utf8(&buffer[..n]) {
-                    Ok("") if state.focused => state.quit = true,
+                    Ok("") => state.quit = true,
                     Ok(word) => {
-                        if !word.is_empty() {
-                            state.app.visit(word);
-                            state.dirty = true;
-                        }
+                        state.app.visit(word);
+                        state.dirty = true;
                         if !state.focused {
                             state.reopen();
                         }
@@ -177,7 +186,8 @@ pub fn run(app: App, size: (u32, u32), socket: Option<UnixDatagram>, start: Inst
         shell,
         shown,
         handle,
-        queue,
+        highlight: None,
+        queue: queue.clone(),
         scale: 1.0,
         size,
         home: size,
@@ -187,17 +197,27 @@ pub fn run(app: App, size: (u32, u32), socket: Option<UnixDatagram>, start: Inst
         focused: false,
         configured: false,
         waiting: false,
+        held: false,
         dirty: false,
         placed: false,
         quit: false,
+        resting: (None, None),
         trace: std::env::var_os("FDICT_TRACE").map(|_| start),
     };
+    if follow {
+        state.highlight = Highlight::follow(&mut state, &globals, &queue);
+        if state.highlight.is_none() {
+            eprintln!("fdict: this desktop does not let programs see highlighted text");
+        }
+    }
     let signal = event_loop.get_signal();
     // Drawing waits for the end of each turn, so a burst of events costs one frame.
     event_loop.run(None, &mut state, |state| {
+        state.watch_link();
         if state.dirty
             && state.configured
             && !state.waiting
+            && !state.held
             && let Err(e) = state.draw()
         {
             eprintln!("fdict: cannot draw: {e}");
@@ -207,6 +227,9 @@ pub fn run(app: App, size: (u32, u32), socket: Option<UnixDatagram>, start: Inst
             signal.stop();
         }
     })?;
+    if let Some(h) = &state.highlight {
+        h.finish(&conn);
+    }
     Ok(())
 }
 
@@ -247,7 +270,8 @@ impl State {
         surface.commit();
         (self.waiting, self.dirty) = (true, false);
         if let Some(start) = &self.trace {
-            eprintln!("frame at {:.1} ms, drawn in {:.2} ms", start.elapsed().as_secs_f64() * 1e3, began.elapsed().as_secs_f64() * 1e3);
+            let ms = |since: &Instant| since.elapsed().as_secs_f64() * 1e3;
+            eprintln!("frame at {:.1} ms, drawn in {:.2} ms: {}", ms(start), ms(&began), self.app.word().unwrap_or("blank"));
         }
         Ok(())
     }
@@ -260,6 +284,28 @@ impl State {
             step += 1;
             if state.app.warm(step - 1) { TimeoutAction::ToDuration(Duration::ZERO) } else { TimeoutAction::Drop }
         });
+    }
+
+    /// Starts the clock when the pointer comes to a link, and stops it when the
+    /// pointer leaves or Tab picks another.
+    fn watch_link(&mut self) {
+        let link = self.app.hovered();
+        if link == self.resting.0 {
+            return;
+        }
+        if let Some(old) = self.resting.1.take() {
+            self.handle.remove(old);
+        }
+        self.resting.0 = link;
+        if self.resting.0.is_some() {
+            let clock = self.handle.insert_source(Timer::from_duration(REST), |_, _, state| {
+                state.resting.1 = None;
+                let outcome = state.app.explain();
+                state.apply(outcome);
+                TimeoutAction::Drop
+            });
+            self.resting.1 = clock.ok();
+        }
     }
 
     fn apply(&mut self, outcome: Outcome) {
@@ -377,6 +423,13 @@ impl PointerHandler for State {
                     };
                     let outcome = self.app.scroll_by(dy);
                     self.apply(outcome);
+                    // The page moved under a pointer that did not.
+                    let (outcome, _) = self.app.hover(x, y);
+                    self.apply(outcome);
+                }
+                PointerEventKind::Leave { .. } => {
+                    let (outcome, _) = self.app.hover(-1.0, -1.0);
+                    self.apply(outcome);
                 }
                 _ => {}
             }
@@ -469,7 +522,7 @@ impl ProvidesRegistryState for State {
 }
 
 /// Marks the objects we bind ourselves rather than through the toolkit.
-struct Own;
+pub struct Own;
 
 impl Dispatch2<WpFractionalScaleV1, State> for Own {
     fn event(&self, state: &mut State, _: &WpFractionalScaleV1, event: wp_fractional_scale_v1::Event, _: &Connection, _: &QueueHandle<State>) {

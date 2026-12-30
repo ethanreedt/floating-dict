@@ -1,0 +1,4 @@
+# FreeType cannot draw text on two threads at once, and crashes now and then if
+# it has to. The program draws on one thread. The tests must too.
+[env]
+RUST_TEST_THREADS = "1"

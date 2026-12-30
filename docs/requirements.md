@@ -1,10 +1,10 @@
 # Requirements
 
-Version 0.1.0, 29 December 2026. Revised 30 December 2026 after the owner's first trial: F13 to F15 added.
+Version 0.2.0, 30 December 2026. F13 to F15 came from the owner's first trial of 0.1.0, and F16 to F22 from the next three.
 
 ## Purpose
 
-Look a word up without leaving what you are doing: press a key, type, read, press a key. The reader is one person at a Wayland desktop, mostly on Hyprland, who wants the answer faster than a browser tab can give it.
+Look a word up without leaving what you are doing: press a key, type, read, press a key. The reader is one person at a Wayland desktop, mostly on Hyprland, in the middle of reading something, who wants the answer faster than a browser tab can give it and without losing their place.
 
 ## What it must do
 
@@ -18,7 +18,7 @@ Look a word up without leaving what you are doing: press a key, type, read, pres
 | F4 | Show pronunciation in a styled form that makes stress visible, plus IPA | yes | Done |
 | F5 | Show etymology | yes | Done |
 | F6 | Run on Wayland and float over other windows on Hyprland | yes | Done |
-| F7 | Open and close with one key | yes, later | Ready: running `fdict` again closes it, or brings it over if you have moved on. The binding itself is left to the owner |
+| F7 | Open and close with one key, on the word highlighted in any window, or blank if there is none | yes | Done: `SUPER+D` runs `fdict --selection` |
 | F8 | Run on other desktops | asked as a question | Done: it is an ordinary window, which every Wayland desktop supports |
 | F9 | Suggest close spellings when nothing matches | | Done |
 | F10 | Work without a network connection | | Done |
@@ -26,7 +26,14 @@ Look a word up without leaving what you are doing: press a key, type, read, pres
 | F12 | Let the owner change theme, fonts, size and colours | | Done |
 | F13 | Leave the rest of the screen usable while open, and obey the window manager | yes | Done |
 | F14 | Keep the pronunciation quieter than the headword and the definitions | yes | Done |
-| F15 | Flowing lettering on a cream page | yes | Done. `theme = dark` keeps the first look's colours |
+| F15 | Gently flowing lettering on a cream page | yes | Done. `theme = dark` keeps the first look's colours |
+| F16 | Taller than wide, like a page, with nothing on it but the entry | yes | Done: 460 × 690. Other matches take one line, and only while a word is being chosen |
+| F17 | Open at the right-hand side, out of the way | yes | Done where the desktop allows it, with a rule. See the [README](../README.md#bind-a-key) |
+| F18 | Explain a link after half a second under the pointer | yes | Done. Links picked with Tab are not explained |
+| F19 | Keep the wide version with matches down the side | yes | Git tag `v0.1.0` |
+| F20 | Never have two windows open | yes | Done, even if started several times at once |
+| F21 | Follow the highlighted word while open | yes | Done, without taking the keyboard |
+| F22 | Open blank once the word is no longer highlighted | yes | Done for every word that has been looked up. A highlight that was never looked up can linger, because the programs do not report its end |
 
 ## How well it must do it
 
@@ -34,11 +41,11 @@ Measured on a Ryzen 7 5800X with an NVMe disk and 3,041 fonts installed. Methods
 
 | ID | Requirement | Limit | Measured |
 | --- | --- | --- | --- |
-| Q1 | Start of process to first frame | 50 ms | 25 ms median. About 40 ms when opened at a word, and up to 90 ms if its origin quotes several scripts |
-| Q2 | Drawing any later frame, so typing never drops one at 60 Hz | 16 ms | 3.9 ms worst |
+| Q1 | Start of process to first frame | 50 ms | 22 ms median. About 40 ms when opened at a word, and up to 90 ms if its origin quotes several scripts |
+| Q2 | Drawing any later frame, so typing never drops one at 60 Hz | 16 ms | 5.2 ms worst |
 | Q3 | Search per keystroke | 5 ms | 0.5 ms worst for matches, 4.3 ms worst for misspellings |
 | Q4 | Work done while idle | none | 0 wakeups in 3 s |
-| Q5 | Memory, private to the process | 30 MB | 13 MB (49 MB resident, counting shared libraries and the mapped file) |
+| Q5 | Memory, private to the process | 30 MB | 13 MB (56 MB resident, counting shared libraries and the mapped file) |
 | Q6 | Program size | 5 MB | 2.6 MB, of which 1.6 MB is the typeface |
 | Q7 | Background processes | none | none |
 

@@ -4,18 +4,12 @@
 use crate::{
     config::{Config, MIN_SIZE},
     field::Field,
-    view::{Areas, Entry, FOOTER, Frame, HEADER, PAD, Section, Ui},
+    view::{Areas, CHOICES, Entry, Frame, HEADER, PAD, Section, Ui},
 };
-use fdict_core::Dict;
+use fdict_core::{Dict, markup::*};
 
-const HELP: &str = "\
-Up, Down\tchoose a match
-Tab, Enter\tfollow a link
-Alt Left\tgo back
-Ctrl D, S, O, R\tjump to a section
-Esc\tclose
-
-Any word in an entry can be clicked.";
+/// How many matches a search returns.
+const MATCHES: usize = 20;
 
 pub const NO_DICTIONARY: &str = "\
 There is no dictionary installed yet. In the fdict source folder, run:
@@ -60,27 +54,29 @@ struct Visit {
 pub struct App {
     dict: Option<&'static Dict>,
     ui: Ui,
-    areas: Areas,
+    size: (f64, f64),
     pub edge: bool,
     field: Field,
     hits: Vec<usize>,
     chosen: usize,
     entry: Option<Entry>,
     scroll: f64,
-    active: Option<(usize, usize)>,
-    /// Section just jumped to, until the next scroll.
-    section: Option<Section>,
+    /// The link under the pointer or picked with Tab.
+    pub active: Option<(usize, usize)>,
+    /// It is under the pointer. Only then is it explained.
+    hovered: bool,
+    /// What that link means, once the pointer has rested on it.
+    note: Option<String>,
     back: Vec<Visit>,
     forward: Vec<Visit>,
 }
 
 impl App {
     pub fn new(dict: Option<&'static Dict>, config: Config) -> App {
-        let areas = Areas { width: config.width as f64, height: config.height as f64 };
         App {
             dict,
+            size: (config.width as f64, config.height as f64),
             ui: Ui::new(config),
-            areas,
             edge: false,
             field: Field::default(),
             hits: Vec::new(),
@@ -88,7 +84,8 @@ impl App {
             entry: None,
             scroll: 0.0,
             active: None,
-            section: None,
+            hovered: false,
+            note: None,
             back: Vec::new(),
             forward: Vec::new(),
         }
@@ -96,11 +93,23 @@ impl App {
 
     pub fn resize(&mut self, width: u32, height: u32) {
         // A tile can be smaller than we asked for. Its edge then crops the page.
-        self.areas = Areas { width: width.max(MIN_SIZE.0) as f64, height: height.max(MIN_SIZE.1) as f64 };
-        let (chosen, scroll) = (self.chosen, self.scroll);
-        self.search();
-        self.choose(chosen);
+        self.size = (width.max(MIN_SIZE.0) as f64, height.max(MIN_SIZE.1) as f64);
+        let scroll = self.scroll;
+        self.choose(self.chosen);
         self.scroll_to(scroll);
+    }
+
+    fn areas(&self) -> Areas {
+        let choices = if self.choices().is_empty() { 0.0 } else { CHOICES };
+        Areas { width: self.size.0, height: self.size.1, top: HEADER + choices }
+    }
+
+    /// The matches after the one on show, while they matter: once a word has
+    /// been settled on, the page is all entry.
+    fn choices(&self) -> Vec<&'static str> {
+        let browsing = !self.field.selected || self.chosen > 0;
+        let rest = self.hits.get(self.chosen + 1..).filter(|_| browsing).unwrap_or_default();
+        self.dict.map(|d| rest.iter().map(|&i| d.head(i)).collect()).unwrap_or_default()
     }
 
     /// The headword on show.
@@ -109,18 +118,16 @@ impl App {
     }
 
     fn search(&mut self) {
-        (self.hits, _) = self.dict.map(|d| d.search(&self.field.text, self.areas.rows())).unwrap_or_default();
+        (self.hits, _) = self.dict.map(|d| d.search(&self.field.text, MATCHES)).unwrap_or_default();
         self.choose(0);
     }
 
     fn choose(&mut self, i: usize) {
         self.chosen = i.min(self.hits.len().saturating_sub(1));
         self.scroll = 0.0;
-        self.active = None;
-        self.section = None;
-        self.entry = self.dict.zip(self.hits.get(self.chosen)).map(|(d, &hit)| {
-            Entry::new(d.entry(hit), self.areas.index() - 2.0 * PAD)
-        });
+        self.point_at(None);
+        let width = self.areas().text();
+        self.entry = self.dict.zip(self.hits.get(self.chosen)).map(|(d, &hit)| Entry::new(d.entry(hit), width));
     }
 
     fn go(&mut self, word: &str) {
@@ -139,6 +146,24 @@ impl App {
         self.go(word);
     }
 
+    /// What to look up when `text` is highlighted: as many of its first words
+    /// as make an entry, or the first word alone. Empty if there are none, or
+    /// so many that the text was hardly highlighted to look it up.
+    pub fn pick(&self, text: &str) -> String {
+        const LONGEST: usize = 6;
+        let text = text.replace('\u{ad}', "");
+        let words: Vec<&str> = text.split_whitespace().take(LONGEST + 1).collect();
+        if words.len() > LONGEST {
+            return String::new();
+        }
+        let bare = |s: &str| s.trim_matches(|c: char| !c.is_alphanumeric()).to_owned();
+        let entry = |s: &str| self.dict.and_then(|d| Some(d.head(d.find(s)?).to_owned()));
+        let mut starts = (1..=words.len()).rev().map(|n| words[..n].join(" "));
+        starts.find_map(|s| entry(&s).or_else(|| entry(&bare(&s)))).unwrap_or_else(|| {
+            words.iter().map(|w| bare(w)).find(|w| !w.is_empty()).unwrap_or_default()
+        })
+    }
+
     fn travel(&mut self, backwards: bool) -> Outcome {
         let from = if backwards { &mut self.back } else { &mut self.forward };
         let Some(visit) = from.pop() else { return Nothing };
@@ -150,13 +175,14 @@ impl App {
     }
 
     fn scroll_to(&mut self, y: f64) -> Outcome {
+        let view = self.areas().body();
         let Some(entry) = &mut self.entry else { return Nothing };
-        let y = y.clamp(0.0, entry.scroll_limit(&self.ui, y.max(0.0), self.areas.body()));
+        let y = y.clamp(0.0, entry.scroll_limit(&self.ui, y.max(0.0), view));
         if y == self.scroll {
             return Nothing;
         }
         self.scroll = y;
-        self.section = None;
+        self.note = None;
         Redraw
     }
 
@@ -166,14 +192,12 @@ impl App {
 
     fn jump(&mut self, section: Section) -> Outcome {
         let Some(top) = self.entry.as_mut().and_then(|e| e.section_top(&self.ui, section)) else { return Nothing };
-        self.scroll_to(top);
-        self.section = Some(section);
-        Redraw
+        self.scroll_to(top)
     }
 
     /// Moves to the next link, starting from the top of what is on screen.
     fn step_link(&mut self, backwards: bool) -> Outcome {
-        let view = self.areas.body();
+        let view = self.areas().body();
         let Some(entry) = &mut self.entry else { return Nothing };
         entry.scroll_limit(&self.ui, self.scroll + view, view);
         let links: Vec<(usize, usize)> =
@@ -185,8 +209,8 @@ impl App {
             None => links.iter().find(|l| on_screen(l)),
         };
         let Some(&next) = next else { return Nothing };
-        self.active = Some(next);
         let (top, bottom) = entry.span(next.0);
+        self.point_at(Some(next));
         if top < self.scroll {
             self.scroll_to(top - 10.0);
         } else if bottom > self.scroll + view - 30.0 {
@@ -212,7 +236,7 @@ impl App {
     }
 
     pub fn key(&mut self, key: Key, ctrl: bool, alt: bool) -> Outcome {
-        let page = self.areas.body() - 40.0;
+        let page = self.areas().body() - 60.0;
         match key {
             Key::Escape => return Quit,
             Key::Tab => return self.step_link(false),
@@ -265,32 +289,51 @@ impl App {
 
     /// The entry text at a window position.
     fn hit(&self, x: f64, y: f64) -> Option<(usize, usize)> {
-        let on_page = x < self.areas.index() && (HEADER..self.areas.height - FOOTER).contains(&y);
-        self.entry.as_ref().filter(|_| on_page)?.hit(x - PAD, y - HEADER + self.scroll)
+        let top = self.areas().top;
+        self.entry.as_ref().filter(|_| y >= top)?.hit(x - PAD, y - top + self.scroll)
+    }
+
+    /// Makes `link` the active one, and says whether that is news.
+    fn point_at(&mut self, link: Option<(usize, usize)>) -> bool {
+        let changed = link != self.active;
+        self.hovered = false;
+        if changed {
+            self.active = link;
+            self.note = None;
+        }
+        changed
+    }
+
+    /// The link under the pointer.
+    pub fn hovered(&self) -> Option<(usize, usize)> {
+        self.active.filter(|_| self.hovered)
+    }
+
+    /// Shows what the active link means.
+    pub fn explain(&mut self) -> Outcome {
+        let entry = self.active_link().zip(self.dict).and_then(|(word, d)| Some(d.entry(d.find(&word)?)));
+        self.note = entry.and_then(gist);
+        if self.note.is_some() { Redraw } else { Nothing }
     }
 
     /// Pointer moved. Also says whether it is over something clickable.
     pub fn hover(&mut self, x: f64, y: f64) -> (Outcome, bool) {
         let hit = self.hit(x, y);
         let link = self.entry.as_ref().zip(hit).and_then(|(e, h)| e.link_at(h));
-        let changed = link != self.active;
-        self.active = link;
-        let clickable = link.is_some()
-            || self.areas.row_at(x, y).is_some_and(|r| r < self.hits.len())
-            || self.entry.as_ref().is_some_and(|e| self.ui.footer_at(self.areas, e, x, y).is_some());
+        let changed = self.point_at(link);
+        self.hovered = true;
+        let clickable = link.is_some() || self.ui.choice_at(self.areas(), &self.choices(), x, y).is_some();
         (if changed { Redraw } else { Nothing }, clickable)
     }
 
     pub fn click(&mut self, x: f64, y: f64) -> Outcome {
-        if let Some(row) = self.areas.row_at(x, y).filter(|&r| r < self.hits.len()) {
-            self.choose(row);
+        if let Some(i) = self.ui.choice_at(self.areas(), &self.choices(), x, y) {
+            self.choose(self.chosen + 1 + i);
             return self.accept();
         }
-        let Some(entry) = &self.entry else { return if y < HEADER { Drag } else { Nothing } };
-        if let Some(section) = self.ui.footer_at(self.areas, entry, x, y) {
-            return self.jump(section);
-        }
-        let Some(hit) = self.hit(x, y) else { return if y < HEADER { Drag } else { Nothing } };
+        let Some((entry, hit)) = self.entry.as_ref().zip(self.hit(x, y)) else {
+            return if y < HEADER { Drag } else { Nothing };
+        };
         let target = match entry.link_at(hit) {
             Some((b, l)) => Some(entry.blocks[b].links[l].target.clone()),
             // Every word is a link if the dictionary has it.
@@ -319,7 +362,7 @@ impl App {
     }
 
     pub fn draw(&mut self, cr: &cairo::Context) -> Result<(), cairo::Error> {
-        let word = self.word();
+        let (word, areas) = (self.word(), self.areas());
         let query = self.field.text.as_str();
         let ghost = match word {
             None if query.is_empty() => "Look up a word".to_owned(),
@@ -334,7 +377,7 @@ impl App {
         let message = match (self.dict, word) {
             (None, _) => Some(NO_DICTIONARY),
             (_, Some(_)) => None,
-            _ if query.trim().is_empty() => Some(HELP),
+            _ if query.trim().is_empty() => None,
             _ => Some(nothing.as_str()),
         };
         let frame = Frame {
@@ -342,16 +385,37 @@ impl App {
             caret: self.field.caret,
             selected: self.field.selected,
             ghost: &ghost,
-            matches: self.dict.map(|d| self.hits.iter().map(|&i| d.head(i)).collect()).unwrap_or_default(),
-            chosen: self.chosen,
+            choices: &self.choices(),
             scroll: self.scroll,
             active: self.active,
-            section: self.section,
+            note: self.note.as_deref(),
             message,
             edge: self.edge,
         };
-        self.ui.draw(cr, self.areas, &frame, self.entry.as_mut())
+        self.ui.draw(cr, areas, &frame, self.entry.as_mut())
     }
+}
+
+/// The first sense of an entry in one line, after its part of speech. Passes
+/// over headings such as "Terms relating to animals", which explain nothing.
+fn gist(entry: &str) -> Option<String> {
+    let mut speech = "";
+    let mut heading = None;
+    for line in entry.lines().filter(|l| !l.is_empty()) {
+        let mut fields = line[1..].split('\t');
+        match line.as_bytes()[0] {
+            POS if speech.is_empty() => speech = fields.next()?,
+            b'1'..=b'3' => {
+                let gist = format!("{LABEL}{speech}{UNLABEL}\u{2002}{}", fields.nth(1)?);
+                if !line.contains("\tTerms ") && !line.contains("\tSenses ") {
+                    return Some(gist);
+                }
+                heading.get_or_insert(gist);
+            }
+            _ => {}
+        }
+    }
+    heading
 }
 
 #[cfg(test)]
@@ -391,7 +455,7 @@ mod tests {
     }
 
     fn draw(a: &mut App) {
-        let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 720, 480).unwrap();
+        let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 460, 690).unwrap();
         a.draw(&cairo::Context::new(&surface).unwrap()).unwrap();
     }
 
@@ -448,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn plain_words_and_index_rows_are_clickable() {
+    fn plain_words_and_other_matches_are_clickable() {
         let mut a = app();
         a.visit("cat");
         draw(&mut a);
@@ -460,8 +524,75 @@ mod tests {
         assert_eq!(a.click(x, y), Redraw);
         assert_eq!(a.word(), Some("fur"));
         type_in(&mut a, "cat");
-        a.click(a.areas.index() + 20.0, 14.0 + 1.5 * crate::view::ROW);
+        assert_eq!(a.choices(), ["catalogue"]);
+        assert_eq!(a.click(PAD + 5.0, HEADER + 2.0), Redraw);
         assert_eq!(a.word(), Some("catalogue"));
+    }
+
+    #[test]
+    fn picks_a_word_out_of_highlighted_text() {
+        let a = app();
+        for (text, word) in [
+            ("mammal", "mammal"),
+            (" \u{201c}Mammal,\u{201d}\n", "mammal"),
+            ("cat, fur and all that", "cat"),
+            ("cata\u{ad}logue", "catalogue"),
+            ("(zyx) cat", "zyx"),
+            ("\u{2014} fur", "fur"),
+            ("  \n", ""),
+            ("...", ""),
+            ("cat fur cat fur cat fur", "cat"),
+            ("cat fur cat fur cat fur cat", ""),
+        ] {
+            assert_eq!(a.pick(text), word, "from {text:?}");
+        }
+    }
+
+    #[test]
+    fn other_matches_show_only_while_choosing() {
+        let mut a = app();
+        type_in(&mut a, "cat");
+        let typing = a.areas().top;
+        press(&mut a, Key::Enter);
+        assert!(a.choices().is_empty() && a.areas().top < typing);
+        a.visit("cat");
+        assert!(a.choices().is_empty());
+    }
+
+    #[test]
+    fn a_link_can_be_explained_until_something_moves() {
+        let mut a = app();
+        a.visit("cat");
+        assert_eq!(a.explain(), Nothing);
+        draw(&mut a);
+        let over_a_link = |a: &mut App| {
+            let (w, h) = (a.size.0 as usize, a.size.1 as usize);
+            let mut spots = (0..h).step_by(4).flat_map(|y| (0..w).step_by(4).map(move |x| (x as f64, y as f64)));
+            spots.any(|(x, y)| {
+                a.hover(x, y);
+                a.hovered().is_some()
+            })
+        };
+        assert!(over_a_link(&mut a));
+        assert_eq!(a.explain(), Redraw);
+        assert!(a.note.as_ref().unwrap().contains("of kind 1"));
+        draw(&mut a);
+        a.hover(-1.0, -1.0);
+        assert_eq!((&a.note, a.active), (&None, None));
+        // Tab picks a link but does not count as resting on it.
+        press(&mut a, Key::Tab);
+        assert!(a.active.is_some() && a.hovered().is_none());
+        // The pointer moving onto that same link does.
+        assert!(over_a_link(&mut a));
+    }
+
+    #[test]
+    fn the_gist_skips_headings_but_not_everything() {
+        let speech = format!("{LABEL}noun{UNLABEL}\u{2002}");
+        let gist = |e: &str| gist(e).map(|g| g.strip_prefix(&speech).unwrap().to_owned());
+        assert_eq!(gist("P/kat/\nHnoun\t1\tcats\n11\tTerms relating to animals.\n2a\tA small beast.\n").as_deref(), Some("A small beast."));
+        assert_eq!(gist("Hnoun\t\t\n11\tTerms of address.\n").as_deref(), Some("Terms of address."));
+        assert_eq!(gist("Hnoun\t\t\n"), None);
     }
 
     #[test]

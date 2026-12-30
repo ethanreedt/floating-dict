@@ -3,26 +3,31 @@
 mod app;
 mod config;
 mod field;
+mod highlight;
 mod print;
 mod view;
 mod wayland;
 
 use fdict_core::Dict;
+use rustix::fs::{FlockOperation, flock};
 use std::{
-    env, io,
+    env,
+    fs::File,
+    io::{self, Write},
     os::unix::net::UnixDatagram,
     path::{Path, PathBuf},
     process::ExitCode,
-    time::Instant,
+    thread,
+    time::{Duration, Instant},
 };
 
 const USAGE: &str = "\
 Usage: fdict [OPTIONS] [WORD]
 
-Opens a dictionary window. Run it again to close it, or to bring it to you if
-you have moved on, so one key can do it all. With WORD, opens there, or shows
-WORD in the open window.
+Opens a dictionary window. Run it again to close it, so one key can do both.
+With WORD, opens there, or shows WORD in the open window.
 
+  -s, --selection   look up what is highlighted in any window, now and while open
   -p, --print       print WORD's entry in the terminal
       --raw         print WORD's entry as stored
       --dict FILE   read FILE  [~/.local/share/fdict/en.fdict]
@@ -46,11 +51,13 @@ enum Mode {
 fn main() -> ExitCode {
     let start = Instant::now();
     let mut mode = Mode::Window;
+    let mut selection = false;
     let mut path = fdict_core::default_dict_path();
     let mut words: Vec<String> = Vec::new();
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "-s" | "--selection" => selection = true,
             "-p" | "--print" => mode = Mode::Print,
             "--raw" => mode = Mode::Raw,
             "--dict" => match args.next() {
@@ -88,7 +95,7 @@ fn main() -> ExitCode {
     if !word.is_empty() {
         app.visit(&word);
     }
-    match wayland::run(app, size, socket, start) {
+    match wayland::run(app, size, selection, socket, start) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("fdict: {e}");
@@ -108,7 +115,6 @@ fn usage_error(why: &str) -> ExitCode {
 }
 
 fn print_entry(dict: io::Result<Dict>, path: &Path, word: &str, raw: bool) -> ExitCode {
-    use std::io::Write;
     let dict = match dict {
         Ok(d) => d,
         Err(e) => {
@@ -131,16 +137,27 @@ fn print_entry(dict: io::Result<Dict>, path: &Path, word: &str, raw: bool) -> Ex
 }
 
 /// Hands `word` to a running fdict and returns `None`, or returns the socket
-/// on which this one should listen. An empty word tells the other to close
-/// or, if it does not have the keyboard, to come forward.
+/// on which this one should listen. An empty word tells the other to close.
+///
+/// A locked file decides who is first, so that two started at the same moment
+/// cannot both open. The lock goes when the process does, even in a crash.
 fn single_instance(word: &str) -> Option<Option<UnixDatagram>> {
     let Some(dir) = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else { return Some(None) };
     let display = env::var("WAYLAND_DISPLAY").unwrap_or_default().replace('/', "_");
     let path = dir.join(format!("fdict-{display}.sock"));
-    if UnixDatagram::unbound().is_ok_and(|s| s.send_to(word.as_bytes(), &path).is_ok()) {
-        return None;
+    let Ok(lock) = File::create(path.with_extension("lock")) else { return Some(None) };
+    if flock(&lock, FlockOperation::NonBlockingLockExclusive).is_ok() {
+        std::mem::forget(lock);
+        // Any socket there is left over from a crash.
+        let _ = std::fs::remove_file(&path);
+        return Some(UnixDatagram::bind(&path).ok());
     }
-    // Nobody is listening, so any file there is left over from a crash.
-    let _ = std::fs::remove_file(&path);
-    Some(UnixDatagram::bind(&path).ok())
+    // The other may have started so recently that it is not listening yet.
+    for _ in 0..20 {
+        if UnixDatagram::unbound().is_ok_and(|s| s.send_to(word.as_bytes(), &path).is_ok()) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    None
 }

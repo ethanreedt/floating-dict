@@ -73,6 +73,6 @@
   <text class="s" x="894" y="268">like any other</text>
   <path class="l both" d="M822 215H878"/>
   <rect class="ext" x="880" y="330" width="200" height="80" rx="6"/>
-  <text class="t" x="894" y="356">Second fdict</text><text class="s" x="894" y="376">empty: close, or come here</text><text class="s" x="894" y="394">word: show it here</text>
+  <text class="t" x="894" y="356">Second fdict</text><text class="s" x="894" y="376">empty message: close</text><text class="s" x="894" y="394">word: show it here</text>
   <path class="l" d="M880 370H850V238H822"/><text class="s" x="880" y="430">Unix socket in XDG_RUNTIME_DIR</text>
 </svg>

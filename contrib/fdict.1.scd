@@ -10,14 +10,20 @@ fdict - a small floating dictionary for Wayland
 
 # DESCRIPTION
 
-Opens a dictionary window, ready to type into. Running it again closes it, or
-brings it to you if another window has the keyboard, so one key can do it all.
+Opens a dictionary window, ready to type into. Running it again closes it, so
+one key can do both. There is never more than one window.
 With _word_, opens at that word, or shows it in the window that is already open.
 
 Tiling compositors float the window at first. It can be resized and tiled like
 any other.
 
 # OPTIONS
+
+*-s*, *--selection*
+	Look up the text highlighted in any window, and follow it as it changes.
+	Opens blank if there is none. If a few words are highlighted, as much of
+	the beginning as has an entry is looked up. On closing, what was looked
+	up is no longer offered for pasting with the middle button.
 
 *-p*, *--print*
 	Print the entry for _word_ in the terminal.
@@ -30,12 +36,13 @@ any other.
 
 # KEYS
 
-*Up*, *Down*
-	Choose a match.
+*Down*, *Up*
+	Go through the other matches.
 
 *Tab*, *Shift+Tab*, *Enter*
 	Move between links and follow one. With no link chosen, *Enter* takes the
-	word on show as the query.
+	word on show as the query. Resting the pointer on a link for half a
+	second shows a short definition.
 
 *Alt+Left*, *Alt+Right*
 	Back and forward.

@@ -5,8 +5,8 @@
 theme = cream
 
 # The size it opens at.
-width = 720
-height = 480
+width = 460
+height = 690
 
 # Rounded corners, on desktops that leave the window's edge to the program.
 # Hyprland draws its own; see decoration:rounding there.
@@ -19,7 +19,7 @@ size = 13.5
 
 # Single colours, on top of the theme.
 #bg = #f7efda
-#index = #efe4c8
+#card = #fffbf0
 #raised = #e3d4ab
 #line = #cbb98c
 #text = #2a2118

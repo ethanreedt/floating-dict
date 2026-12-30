@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Subject | Floating Dict 0.1.0 |
+| Subject | Floating Dict 0.2.0 |
 | Date | 29 December 2026, revised 30 December 2026 |
-| Status | Proposed. D4 and D8 changed after the owner's first trial; waiting for the owner's sign-off |
+| Status | Proposed. D4 and D8 to D11 come from the owner's trials; waiting for the owner's sign-off |
 
 ## Summary
 
@@ -27,20 +27,20 @@ Not inside Hyprland. Since version 0.55 Hyprland is configured in Lua, and [its 
 
 | | Rust on Wayland | C on Wayland | GTK 4 | Shell toolkit (Quickshell, AGS) |
 | --- | --- | --- | --- | --- |
-| Start-up | 25 ms, whole app | Same libraries, so about the same | 126 to 146 ms, empty window | Not measured; loads Qt or GTK |
-| Memory | 49 MB, whole app | About the same | 139 to 158 MB, empty window | Not measured |
+| Start-up | 22 ms, whole app | Same libraries, so about the same | 126 to 146 ms, empty window | Not measured; loads Qt or GTK |
+| Memory | 56 MB, whole app | About the same | 139 to 158 MB, empty window | Not measured |
 | Desktops | All Wayland | All Wayland | All | All Wayland |
 | Text selection, accessibility | Ours to write | Ours to write | Included | Partly included |
 | Memory safety | Checked by the compiler | By hand | Depends on language | Yes |
 | Code | 3,700 lines, with tests and the data compiler | More | Less | Least |
 
-**Decision: Rust on Wayland.** Speed was the first requirement, and a toolkit spends five times our whole start-up before it draws anything. C would be as fast, but this program parses a large file and handles untrusted text, which is where C goes wrong. If accessibility becomes a requirement, GTK 4 is the option to return to. The dictionary, search and app logic would carry over unchanged.
+**Decision: Rust on Wayland.** Speed was the first requirement, and a toolkit spends six times our whole start-up before it draws anything. C would be as fast, but this program parses a large file and handles untrusted text, which is where C goes wrong. If accessibility becomes a requirement, GTK 4 is the option to return to. The dictionary, search and app logic would carry over unchanged.
 
 ## Decisions
 
 | | Decision | Instead of | Because |
 | --- | --- | --- | --- |
-| D1 | No background process | A daemon that keeps the window ready | At 25 ms there is nothing to hide, and a daemon costs memory all day and can crash unseen |
+| D1 | No background process | A daemon that keeps the window ready | At 22 ms there is nothing to hide, and a daemon costs memory all day and can crash unseen |
 | D2 | A file format of our own, read through `mmap` | SQLite | Lookups are read-only and need one index. This opens in 15 µs and takes 330 lines |
 | D3 | Entries stored uncompressed | zstd | 252 MB of disk buys instant reads and no decompressor. Only touched pages use memory |
 | D4 | An ordinary window | An overlay that takes the keyboard, as first built | While such an overlay is open, Hyprland gives it every click and key, so the rest of the screen stops responding. `SUPER+Q` closed the window *behind* it. The cost: with focus-follows-mouse, moving the pointer over another window moves the keyboard there, as with any window |
@@ -48,7 +48,11 @@ Not inside Hyprland. Since version 0.55 Hyprland is configured in Lua, and [its 
 | D6 | The query is the headword | A separate search box | One less thing on screen, and the word you typed becomes the title of what you read |
 | D7 | Respelling left out when unsure | Always show something | A wrong pronunciation is worse than plain IPA |
 | D8 | Pronunciation at text size, stress shown by weight | Larger, amber and raised, as first built | It drew the eye before the definition did |
-| D9 | EB Garamond, built into the program | The desktop's own serif | The owner asked for more flowing lettering. Its italic comes from Renaissance handwriting, and few such faces have the phonetic alphabet. A true script was tried and rejected: it lacks most accents and phonetic letters, and capitals such as NASA are hard to read. The cost is 1.6 MB, 5 ms at start-up and needing Pango 1.56 |
+| D9 | EB Garamond, built into the program | The desktop's own serif | The owner asked for more flowing lettering, then found an italic headword too much. This upright has some of the warmth of handwriting, and few such faces have the phonetic alphabet. The cost is 1.6 MB, 5 ms at start-up and needing Pango 1.56 |
+| D10 | A slim page with the other matches on one line, shown while choosing | A column of matches down the side, as in 0.1.0 | The program is for a glance while reading. The owner likes the column, so 0.1.0 is tagged in git |
+| D11 | The desktop places the window, by a rule | Talking to each compositor's control socket, or an overlay anchored to the edge | A rule is applied before the window is drawn, so it never jumps. Control sockets differ per desktop, and Hyprland's changed with its move to Lua. D4 says why not an overlay |
+| D12 | The key closes the window wherever it is | Closing on a click elsewhere | Considered and dropped by the owner. Wayland does not tell a window about clicks outside it, except through a Hyprland extension |
+| D13 | Each highlight is looked up once, then cleared | Watching mouse clicks from a background process to tell when a highlight ends | kitty and Chromium do not report it. Clearing needs nothing running. The cost: a word that was looked up cannot be pasted with the middle button afterwards, and must be highlighted again to be looked up again |
 
 ## Risks
 
@@ -63,6 +67,7 @@ Not inside Hyprland. Since version 0.55 Hyprland is configured in Lua, and [its 
 ## Security and privacy
 
 - `fdict` makes no network connections, does not record what you look up, and creates nothing on disk but its control socket.
+- With `--selection`, `fdict` reads highlighted text while its window is open. It never reads the clipboard, keeps nothing and sends nothing.
 - The control socket is in `XDG_RUNTIME_DIR`, which only you can open. It accepts a word to show or a request to close.
 - Reads from the dictionary are bounds-checked. A damaged file can crash the window but not corrupt memory.
 - The code has two `unsafe` blocks: mapping the file, and lending Cairo the window's buffer. Each says why it is sound.
@@ -70,6 +75,5 @@ Not inside Hyprland. Since version 0.55 Hyprland is configured in Lua, and [its 
 
 ## For the owner to settle
 
-1. Which key opens it. `SUPER+D` is free in your current Hyprland config.
-2. Whether MIT is the right licence for the code.
-3. What comes next. Suggested order: copying text, a history of looked-up words, then audio.
+1. Whether MIT is the right licence for the code.
+2. What comes next. Suggested order: copying text, a history of looked-up words, then audio.

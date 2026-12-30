@@ -34,10 +34,18 @@ wtype -M alt -k Left -m alt; wtype -M ctrl o -m ctrl; sleep 0.2
                                     check "survives typing, links, back and jumps" open
 "$fdict" --dict "$dict" cat;  sleep 0.2;  check "a second run with a word keeps it open" open
 "$fdict" --dict "$dict";      sleep 0.2;  check "a second run closes it" closed
+start cat; wtype -k Tab; sleep 0.2; before=$(wc -l < "$run/frames.$runs"); sleep 0.7
+check "a link picked with Tab is not explained" [ "$(wc -l < "$run/frames.$runs")" = "$before" ]
+wtype -k Escape; sleep 0.2
 start ephemeral;                    check "opens at a word" open
 wtype -M logo 2 -m logo;      sleep 0.2
-"$fdict" --dict "$dict";      sleep 0.3;  check "a second run from another workspace keeps it open" open
-wtype -k Escape;              sleep 0.2;  check "and gives it the keyboard: Escape closes it" closed
+"$fdict" --dict "$dict" cat;  sleep 0.3;  check "a second run with a word brings it to another workspace" open
+wtype -k Escape;              sleep 0.2;  check "with the keyboard: Escape closes it" closed
+start --selection;                  check "opens with nothing highlighted" open
+"$fdict" --dict "$dict" --selection; sleep 0.2; check "the same again closes it" closed
+for _ in 1 2 3 4 5 6 7 8; do "$fdict" --dict "$dict" cat 2>/dev/null & done; sleep 0.6
+check "eight started at once open one window" [ "$(pgrep -cxf "$fdict --dict $dict cat")" = 1 ]
+"$fdict" --dict "$dict"; sleep 0.2
 
 for _ in 1 2 3 4 5 6 7 8 9 10; do start; wtype -k Escape; sleep 0.1; done
 launch=$(for f in "$run"/frames.*; do head -1 "$f"; done | awk '{print $3}' | sort -n | awk '{v[NR]=$1} END {print v[int((NR+1)/2)]}')

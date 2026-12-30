@@ -4,18 +4,18 @@
 use crate::config::{Color, Config};
 use cairo::Context as Cairo;
 use fdict_core::markup::*;
-use pango::{AttrColor, AttrFontDesc, AttrInt, AttrList, FontDescription, Layout, SCALE, Style, Weight, prelude::FontMapExt};
+use pango::{AttrColor, AttrFontDesc, AttrList, FontDescription, Layout, SCALE, Style, Weight, prelude::FontMapExt};
 use rustix::fs::{MemfdFlags, memfd_create};
 use std::{f64::consts::PI, fs::File, io::Write, os::fd::IntoRawFd, str::Lines};
 
 pub const PAD: f64 = 26.0;
 pub const HEADER: f64 = 72.0;
-pub const FOOTER: f64 = 34.0;
-pub const ROW: f64 = 25.0;
-const INDEX_WIDTH: f64 = 158.0;
+/// Height of the line of other matches, when there is one.
+pub const CHOICES: f64 = 27.0;
 const INDENT: f64 = 22.0;
+const CHOICE_GAP: f64 = 18.0;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum Section {
     Definitions,
     Synonyms,
@@ -62,7 +62,7 @@ impl Face {
 
     fn font(self, c: &Config) -> FontDescription {
         let (scale, weight) = match self {
-            Head => (2.4, Weight::Medium),
+            Head => (2.3, Weight::Semibold),
             Body | Italic => (1.0, Weight::Normal),
             BodySemibold => (1.0, Weight::Semibold),
             PartOfSpeech => (1.1, Weight::Semibold),
@@ -72,7 +72,7 @@ impl Face {
         font.set_family(&c.font);
         font.set_size((c.size * scale * SCALE as f64) as i32);
         font.set_weight(weight);
-        font.set_style(if matches!(self, Head | Italic | PartOfSpeech) { Style::Italic } else { Style::Normal });
+        font.set_style(if matches!(self, Italic | PartOfSpeech) { Style::Italic } else { Style::Normal });
         font
     }
 }
@@ -117,21 +117,16 @@ pub struct Ui {
 pub struct Areas {
     pub width: f64,
     pub height: f64,
+    /// Where the entry begins.
+    pub top: f64,
 }
 
 impl Areas {
-    /// Left edge of the index of matches, down the right side.
-    pub fn index(self) -> f64 {
-        self.width - INDEX_WIDTH
+    pub fn text(self) -> f64 {
+        self.width - 2.0 * PAD
     }
     pub fn body(self) -> f64 {
-        self.height - HEADER - FOOTER
-    }
-    pub fn rows(self) -> usize {
-        ((self.height - 28.0) / ROW) as usize
-    }
-    pub fn row_at(self, x: f64, y: f64) -> Option<usize> {
-        (x >= self.index() && y >= 14.0).then_some(((y - 14.0) / ROW) as usize)
+        self.height - self.top
     }
 }
 
@@ -286,7 +281,7 @@ impl Entry {
     /// The furthest this entry can scroll, given that it wants to reach `y`.
     pub fn scroll_limit(&mut self, ui: &Ui, y: f64, view: f64) -> f64 {
         self.extend(ui, |e| e.height > y + view + 40.0);
-        (self.height + 12.0 - view).max(0.0)
+        (self.height + PAD - view).max(0.0)
     }
 
     pub fn section_top(&mut self, ui: &Ui, section: Section) -> Option<f64> {
@@ -294,15 +289,6 @@ impl Entry {
         self.sections.iter().find(|s| s.0 == section)?;
         self.extend(ui, |e| top(e).is_some());
         top(self)
-    }
-
-    /// The section being read. At the very end that is the last one, even if
-    /// it is too short to reach the top of the window.
-    fn section_at(&self, y: f64, view: f64) -> Option<Section> {
-        if y > 0.0 && y + view >= self.height {
-            return self.sections.last().map(|s| s.0);
-        }
-        self.sections.iter().rfind(|s| s.1.is_some_and(|top| top <= y + 8.0)).map(|s| s.0)
     }
 
     fn push(&mut self, ui: &Ui, line: &'static str) {
@@ -468,13 +454,13 @@ pub struct Frame<'a> {
     pub caret: usize,
     pub selected: bool,
     pub ghost: &'a str,
-    pub matches: Vec<&'a str>,
-    pub chosen: usize,
+    /// Other matches, nearest first.
+    pub choices: &'a [&'a str],
     pub scroll: f64,
     /// Link under the pointer or picked with Tab.
     pub active: Option<(usize, usize)>,
-    /// Section just jumped to.
-    pub section: Option<Section>,
+    /// What the active link means, once it has been asked for.
+    pub note: Option<&'a str>,
     pub message: Option<&'a str>,
     /// Whether the window has to draw its own edge.
     pub edge: bool,
@@ -494,25 +480,22 @@ impl Ui {
         }
         source(cr, c.bg);
         cr.paint()?;
-        source(cr, c.index);
-        cr.rectangle(a.index(), 0.0, INDEX_WIDTH, a.height);
-        cr.fill()?;
-
         self.draw_header(cr, a, f)?;
-        self.draw_index(cr, a, f)?;
+        for (x, layout) in self.choices(a, f.choices) {
+            cr.move_to(x, HEADER - 6.0);
+            pangocairo::functions::show_layout(cr, &layout);
+        }
         if let Some(message) = f.message {
             let mut p = self.paragraph(Body);
             p.span(message, Body, c.muted);
-            let layout = p.layout(Some(a.index() - 2.0 * PAD));
-            let mut tabs = pango::TabArray::new(1, false);
-            tabs.set_tab(0, pango::TabAlign::Left, (c.size * 13.0 * SCALE as f64) as i32);
-            layout.set_tabs(Some(&tabs));
-            cr.move_to(PAD, HEADER);
-            pangocairo::functions::show_layout(cr, &layout);
+            cr.move_to(PAD, a.top);
+            pangocairo::functions::show_layout(cr, &p.layout(Some(a.text())));
         }
         if let Some(entry) = entry {
             self.draw_entry(cr, a, f, entry)?;
-            self.draw_footer(cr, a, f, entry)?;
+            if let Some((note, link)) = f.note.zip(f.active) {
+                self.draw_note(cr, a, f.scroll, note, entry, link)?;
+            }
         }
         cr.restore()?;
         if f.edge {
@@ -535,7 +518,7 @@ impl Ui {
         let unit = SCALE as f64;
         let (caret_x, line) = (caret.x() as f64 / unit, caret.height() as f64 / unit);
         let y = HEADER - 12.0 - line;
-        let room = a.index() - 2.0 * PAD;
+        let room = a.text();
         // Long queries slide left so the caret stays in view.
         let x = PAD - (caret_x - room).max(0.0);
         cr.save()?;
@@ -555,38 +538,42 @@ impl Ui {
         cr.restore()
     }
 
-    fn draw_index(&self, cr: &Cairo, a: Areas, f: &Frame) -> Result<(), cairo::Error> {
-        let c = &self.config;
-        for (i, word) in f.matches.iter().enumerate() {
-            let y = 14.0 + i as f64 * ROW;
-            let chosen = i == f.chosen;
-            if chosen {
-                // The chosen row opens onto the page, like a thumb index.
-                source(cr, c.bg);
-                cr.rectangle(a.index(), y, INDEX_WIDTH, ROW);
-                cr.fill()?;
-            }
+    /// The other matches that fit on one line, and where each one starts.
+    pub fn choices(&self, a: Areas, words: &[&str]) -> Vec<(f64, Layout)> {
+        let mut x = PAD;
+        let mut out = Vec::new();
+        for word in words {
             let mut p = self.paragraph(Small);
-            p.span(word, Small, if chosen { c.text } else { c.muted });
+            p.span(word, Small, self.config.muted);
             let layout = p.layout(None);
-            layout.set_width(((INDEX_WIDTH - 28.0) * SCALE as f64) as i32);
-            layout.set_ellipsize(pango::EllipsizeMode::End);
-            layout.set_single_paragraph_mode(true);
-            cr.move_to(a.index() + 14.0, y + (ROW - size(&layout).1) / 2.0);
-            pangocairo::functions::show_layout(cr, &layout);
+            let end = x + size(&layout).0;
+            if end > a.width - PAD {
+                break;
+            }
+            out.push((x, layout));
+            x = end + CHOICE_GAP;
         }
-        Ok(())
+        out
+    }
+
+    /// The match at a window position.
+    pub fn choice_at(&self, a: Areas, words: &[&str], x: f64, y: f64) -> Option<usize> {
+        if !(HEADER - 8.0..a.top - 4.0).contains(&y) {
+            return None;
+        }
+        let near = CHOICE_GAP / 2.0;
+        self.choices(a, words).iter().position(|(left, l)| (left - near..left + size(l).0 + near).contains(&x))
     }
 
     fn draw_entry(&self, cr: &Cairo, a: Areas, f: &Frame, e: &mut Entry) -> Result<(), cairo::Error> {
         let view = a.body();
         e.extend(self, |e| e.height > f.scroll + view);
         cr.save()?;
-        cr.rectangle(0.0, HEADER - 2.0, a.index(), view + 2.0);
+        cr.rectangle(0.0, a.top - 2.0, a.width, view + 2.0);
         cr.clip();
         for (i, b) in e.blocks.iter().enumerate() {
-            let y = HEADER + b.y - f.scroll;
-            if y + b.height < HEADER || y > HEADER + view {
+            let y = a.top + b.y - f.scroll;
+            if y + b.height < a.top || y > a.height {
                 continue;
             }
             if let Some((_, l)) = f.active.filter(|l| l.0 == i) {
@@ -603,48 +590,50 @@ impl Ui {
         }
         // Fade out whatever continues below the fold.
         if e.height > f.scroll + view {
-            let bottom = HEADER + view;
-            let fade = cairo::LinearGradient::new(0.0, bottom - 26.0, 0.0, bottom);
+            let fade = cairo::LinearGradient::new(0.0, a.height - 48.0, 0.0, a.height - 8.0);
             let Color(r, g, b) = self.config.bg;
             fade.add_color_stop_rgba(0.0, r, g, b, 0.0);
             fade.add_color_stop_rgba(1.0, r, g, b, 1.0);
             cr.set_source(&fade)?;
-            cr.rectangle(0.0, bottom - 26.0, a.index(), 26.0);
+            cr.rectangle(0.0, a.height - 48.0, a.width, 48.0);
             cr.fill()?;
         }
         cr.restore()
     }
 
-    fn draw_footer(&self, cr: &Cairo, a: Areas, f: &Frame, e: &Entry) -> Result<(), cairo::Error> {
-        let here = f.section.or_else(|| e.section_at(f.scroll, a.body()));
-        for (_, x, layout) in self.footer(e, here) {
-            cr.move_to(x, a.height - FOOTER + (FOOTER - size(&layout).1) / 2.0);
-            pangocairo::functions::show_layout(cr, &layout);
+    /// A card beside a link with the start of its entry. It never covers the
+    /// link, and goes above it when there is no room below.
+    fn draw_note(&self, cr: &Cairo, a: Areas, scroll: f64, note: &str, e: &Entry, (block, link): (usize, usize)) -> Result<(), cairo::Error> {
+        const INSET: f64 = 11.0;
+        let c = &self.config;
+        let (b, unit) = (&e.blocks[block], SCALE as f64);
+        let Link { start, end, .. } = b.links[link];
+        let (first, last) = (b.layout.index_to_pos(start as i32), b.layout.index_to_pos(end as i32 - 1));
+
+        let r = Rich::parse(note);
+        let mut p = self.paragraph(Body);
+        p.span(&r.text, Body, c.text);
+        for (start, end) in r.labels {
+            p.style(start, end, Italic, c.muted);
         }
+        let layout = p.layout(Some(a.text().min(330.0) - 2.0 * INSET));
+        layout.set_height(-4);
+        layout.set_ellipsize(pango::EllipsizeMode::End);
+        let (width, height) = (size(&layout).0 + 2.0 * INSET, size(&layout).1 + 2.0 * INSET - 5.0);
+
+        let top = a.top + b.y - scroll;
+        let below = top + (last.y() + last.height()) as f64 / unit + 5.0;
+        let y = if below + height < a.height - 6.0 { below } else { top + first.y() as f64 / unit - height - 4.0 };
+        let x = (PAD + b.x + first.x() as f64 / unit - INSET).min(a.width - width - 12.0).max(12.0);
+        rounded(cr, x.round() + 0.5, y.round() + 0.5, width.ceil(), height.ceil(), 6.0);
+        source(cr, c.card);
+        cr.fill_preserve()?;
+        source(cr, c.line);
+        cr.set_line_width(1.0);
+        cr.stroke()?;
+        cr.move_to(x.round() + INSET, y.round() + INSET - 3.0);
+        pangocairo::functions::show_layout(cr, &layout);
         Ok(())
-    }
-
-    /// Section names with their shortcut letter underlined, left to right.
-    fn footer(&self, e: &Entry, here: Option<Section>) -> Vec<(Section, f64, Layout)> {
-        let mut x = PAD;
-        let mut out = Vec::new();
-        for &(section, _) in &e.sections {
-            let mut p = self.paragraph(Small);
-            p.span(section.name(), Small, if here == Some(section) { self.config.text } else { self.config.muted });
-            p.attribute(0, 1, AttrInt::new_underline(pango::Underline::Single));
-            let layout = p.layout(None);
-            let width = size(&layout).0;
-            out.push((section, x, layout));
-            x += width + 20.0;
-        }
-        out
-    }
-
-    pub fn footer_at(&self, a: Areas, e: &Entry, x: f64, y: f64) -> Option<Section> {
-        if y < a.height - FOOTER || x >= a.index() {
-            return None;
-        }
-        self.footer(e, None).into_iter().find(|(_, left, l)| (left - 10.0..left + size(l).0 + 10.0).contains(&x)).map(|f| f.0)
     }
 }
 

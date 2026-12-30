@@ -313,7 +313,7 @@ fn forms(forms: &[Form]) -> String {
     let mut out: Vec<&str> = Vec::new();
     for f in forms {
         let has = |set: &[&str]| f.tags.iter().any(|t| set.contains(&t.as_str()));
-        if has(&SHOWN) && !has(&HIDDEN) && f.form.len() < 40 && !out.contains(&f.form.as_str()) && out.len() < 5 {
+        if has(&SHOWN) && !has(&HIDDEN) && f.form != "-" && f.form.len() < 40 && !out.contains(&f.form.as_str()) && out.len() < 5 {
             out.push(&f.form);
         }
     }

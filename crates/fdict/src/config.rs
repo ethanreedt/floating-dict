@@ -13,8 +13,8 @@ const fn rgb(hex: u32) -> Color {
     )
 }
 
-/// The smallest window that still shows an entry beside the index.
-pub const MIN_SIZE: (u32, u32) = (420, 240);
+/// The smallest window that still reads comfortably.
+pub const MIN_SIZE: (u32, u32) = (320, 240);
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Config {
@@ -25,7 +25,8 @@ pub struct Config {
     /// Body text size in points. Everything else scales from it.
     pub size: f64,
     pub bg: Color,
-    pub index: Color,
+    /// Behind the note that explains a link.
+    pub card: Color,
     pub raised: Color,
     pub line: Color,
     pub text: Color,
@@ -37,13 +38,13 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            width: 720,
-            height: 480,
+            width: 460,
+            height: 690,
             radius: 12.0,
             font: "EB Garamond, serif".into(),
             size: 13.5,
             bg: rgb(0xf7efda),
-            index: rgb(0xefe4c8),
+            card: rgb(0xfffbf0),
             raised: rgb(0xe3d4ab),
             line: rgb(0xcbb98c),
             text: rgb(0x2a2118),
@@ -58,7 +59,7 @@ impl Config {
     fn dark(self) -> Self {
         Config {
             bg: rgb(0x18232b),
-            index: rgb(0x131c23),
+            card: rgb(0x22313b),
             raised: rgb(0x2a3c47),
             line: rgb(0x2f414d),
             text: rgb(0xe2e9ea),
@@ -112,7 +113,7 @@ impl Config {
             _ => {
                 let color = match key {
                     "bg" => &mut self.bg,
-                    "index" => &mut self.index,
+                    "card" => &mut self.card,
                     "raised" => &mut self.raised,
                     "line" => &mut self.line,
                     "text" => &mut self.text,
