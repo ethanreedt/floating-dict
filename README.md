@@ -4,8 +4,6 @@ A small, clean GUI for dictionary lookups including interlinks, synonyms, styliz
 
 **For Linux desktops running Wayland.** Made for Hyprland, and tested on sway too.
 
-![Floating Dict opening beside a story, following the highlighted words](docs/demo.webp)
-
 ![The entry for "mammal"](docs/screenshot.png)
 
 `fdict` is for a quick look while you are reading. It opens as a slim page beside your text, ready to type into. You type straight into the headword, and the entry fills in below as you go. It works offline, has no background process, and shows its first frame in about 20 ms.
@@ -17,6 +15,10 @@ A small, clean GUI for dictionary lookups including interlinks, synonyms, styliz
 - **Etymology** for every word Wiktionary has one for.
 
 It covers 1,395,300 English headwords.
+
+## Demo
+
+![Floating Dict opening beside a story, following the highlighted words](docs/demo.webp)
 
 ## Install
 
