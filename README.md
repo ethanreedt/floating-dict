@@ -6,7 +6,7 @@ A small, clean GUI for dictionary lookups including interlinks, synonyms, styliz
 
 ![The entry for "mammal"](docs/screenshot.png)
 
-[Watch the 30-second demo](demo/floating-dict-demo.mp4)
+![Floating Dict opening beside a story, following the highlighted words](docs/demo.webp)
 
 `fdict` is for a quick look while you are reading. It opens as a slim page beside your text, ready to type into. You type straight into the headword, and the entry fills in below as you go. It works offline, has no background process, and shows its first frame in about 20 ms.
 
