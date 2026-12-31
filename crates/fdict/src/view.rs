@@ -10,6 +10,8 @@ use std::{f64::consts::PI, fs::File, io::Write, os::fd::IntoRawFd};
 
 pub const PAD: f64 = 26.0;
 pub const HEADER: f64 = 72.0;
+/// Width of the arrow back, in the margin beside the word.
+pub const ARROW: f64 = PAD - 4.0;
 /// Height of the line of other matches, when there is one.
 pub const CHOICES: f64 = 27.0;
 const INDENT: f64 = 22.0;
@@ -476,6 +478,9 @@ pub struct Frame<'a> {
     /// What the active link means, once it has been asked for.
     pub note: Option<&'a str>,
     pub message: Option<&'a str>,
+    /// Whether to show the arrow back to the last word, and whether it is
+    /// under the pointer.
+    pub arrow: Option<bool>,
     /// Whether the window has to draw its own edge.
     pub edge: bool,
 }
@@ -535,6 +540,18 @@ impl Ui {
         let room = a.text();
         // Long queries slide left so the caret stays in view.
         let x = PAD - (caret_x - room).max(0.0);
+        if let Some(pointed) = f.arrow {
+            // Level with the middle of the small letters.
+            let y = y + line * 0.56;
+            source(cr, if pointed { c.text } else { blend(c.muted, c.bg, 0.45) });
+            cr.set_line_width(2.0);
+            cr.set_line_cap(cairo::LineCap::Round);
+            cr.set_line_join(cairo::LineJoin::Round);
+            cr.move_to(ARROW / 2.0 + 2.5, y - 7.0);
+            cr.line_to(ARROW / 2.0 - 2.5, y);
+            cr.line_to(ARROW / 2.0 + 2.5, y + 7.0);
+            cr.stroke()?;
+        }
         cr.save()?;
         cr.rectangle(PAD - 4.0, 0.0, room + 8.0, HEADER);
         cr.clip();

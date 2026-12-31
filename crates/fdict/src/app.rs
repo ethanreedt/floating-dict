@@ -4,7 +4,7 @@
 use crate::{
     config::{Config, MIN_SIZE},
     field::Field,
-    view::{Areas, CHOICES, Entry, Frame, HEADER, PAD, Section, Ui},
+    view::{ARROW, Areas, CHOICES, Entry, Frame, HEADER, PAD, Section, Ui},
 };
 use fdict_core::{Dict, markup::*};
 
@@ -65,6 +65,10 @@ pub struct App {
     pub active: Option<(usize, usize)>,
     /// It is under the pointer. Only then is it explained.
     hovered: bool,
+    /// The pointer is over the window.
+    inside: bool,
+    /// It is on the arrow back.
+    on_arrow: bool,
     /// What that link means, once the pointer has rested on it.
     note: Option<String>,
     back: Vec<Visit>,
@@ -86,6 +90,8 @@ impl App {
             active: None,
             hovered: false,
             note: None,
+            inside: false,
+            on_arrow: false,
             back: Vec::new(),
             forward: Vec::new(),
         }
@@ -326,11 +332,25 @@ impl App {
         let link = self.entry.as_ref().zip(hit).and_then(|(e, h)| e.link_at(h));
         let changed = self.point_at(link);
         self.hovered = true;
-        let clickable = link.is_some() || self.ui.choice_at(self.areas(), &self.choices(), x, y).is_some();
+        // The arrow comes and goes with the pointer, if there is a word to go
+        // back to.
+        let before = self.arrow();
+        self.inside = x >= 0.0;
+        self.on_arrow = (0.0..ARROW).contains(&x) && (0.0..HEADER).contains(&y);
+        let changed = changed || self.arrow() != before;
+        let clickable = link.is_some() || self.arrow() == Some(true) || self.ui.choice_at(self.areas(), &self.choices(), x, y).is_some();
         (if changed { Redraw } else { Nothing }, clickable)
     }
 
+    /// The arrow back, if it shows, and whether the pointer is on it.
+    fn arrow(&self) -> Option<bool> {
+        (self.inside && !self.back.is_empty()).then_some(self.on_arrow)
+    }
+
     pub fn click(&mut self, x: f64, y: f64) -> Outcome {
+        if self.arrow() == Some(true) {
+            return self.back();
+        }
         if let Some(i) = self.ui.choice_at(self.areas(), &self.choices(), x, y) {
             self.choose(self.chosen + 1 + i);
             return self.accept();
@@ -394,6 +414,7 @@ impl App {
             active: self.active,
             note: self.note.as_deref(),
             message,
+            arrow: self.arrow(),
             edge: self.edge,
         };
         self.ui.draw(cr, areas, &frame, self.entry.as_mut())
@@ -562,6 +583,29 @@ mod tests {
         assert!(a.choices().is_empty() && a.areas().top < typing);
         a.visit("cat");
         assert!(a.choices().is_empty());
+    }
+
+    #[test]
+    fn an_arrow_leads_back_while_the_pointer_is_over_the_window() {
+        let mut a = app();
+        type_in(&mut a, "cat");
+        a.hover(10.0, 40.0);
+        assert_eq!(a.arrow(), None);
+        assert_eq!(a.click(10.0, 40.0), Drag);
+        a.visit("mammal");
+        a.visit("fur");
+        // It shows at once, for the pointer has just clicked a link.
+        a.hover(200.0, 300.0);
+        assert_eq!(a.arrow(), Some(false));
+        assert_eq!(a.hover(10.0, 40.0), (Redraw, true));
+        draw(&mut a);
+        a.click(10.0, 40.0);
+        assert_eq!(a.word(), Some("mammal"));
+        a.click(10.0, 40.0);
+        assert_eq!((a.word(), a.arrow()), (Some("cat"), None));
+        a.forward();
+        assert_eq!(a.hover(-1.0, -1.0).0, Redraw);
+        assert_eq!(a.arrow(), None);
     }
 
     #[test]

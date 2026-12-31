@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Subject | Floating Dict 0.2.1 |
+| Subject | Floating Dict 0.2.2 |
 | Date | 29 December 2026, revised 30 December 2026 |
 | Status | Proposed. D4 and D8 to D11 come from the owner's trials; waiting for the owner's sign-off |
 

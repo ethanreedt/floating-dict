@@ -1,6 +1,6 @@
 # Requirements
 
-Version 0.2.1, 30 December 2026. F13 to F15 came from the owner's first trial of 0.1.0, and F16 to F23 from the next three.
+Version 0.2.2, 31 December 2026. F13 to F15 came from the owner's first trial of 0.1.0, and F16 to F24 from the next three.
 
 ## Purpose
 
@@ -35,6 +35,7 @@ Look a word up without leaving what you are doing: press a key, type, read, pres
 | F21 | Follow the highlighted word while open | yes | Done, without taking the keyboard |
 | F22 | Open blank once the word is no longer highlighted | yes | Done for every word that has been looked up. A highlight that was never looked up can linger, because the programs do not report its end |
 | F23 | Show the main word's entry with a plural, tense or variant spelling | yes | Done for the 617,629 entries that only point to another word |
+| F24 | Show a way back to the last word | yes | Done: an arrow beside the word, while the pointer is over the window |
 
 ## How well it must do it
 

@@ -9,7 +9,7 @@ A small, clean GUI for dictionary lookups including interlinks, synonyms, styliz
 `fdict` is for a quick look while you are reading. It opens as a slim page beside your text, ready to type into. You type straight into the headword, and the entry fills in below as you go. It works offline, has no background process, and shows its first frame in about 20 ms.
 
 - **Word forms.** Highlight "tentacles" and the entry for "tentacle" is on the same page.
-- **Interlinks.** Linked words are coloured, and any other word can be clicked too. Rest the pointer on a link for half a second to see a short definition without leaving the page. Go back with Alt+Left or the mouse's back button.
+- **Interlinks.** Linked words are coloured, and any other word can be clicked too. Rest the pointer on a link for half a second to see a short definition without leaving the page. Go back with the arrow beside the word, Alt+Left or the mouse's back button.
 - **Synonyms** and antonyms sit under the sense they belong to, with a thesaurus section grouped by meaning.
 - **Phonetics you can see.** Words are respelled in syllables, with a dot between them and the stressed ones heavier. The IPA is alongside, with US and UK apart where they differ.
 - **Etymology** for every word Wiktionary has one for.

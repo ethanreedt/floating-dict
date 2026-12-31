@@ -38,7 +38,8 @@ const VERSION: &str = concat!("\
 fdict ", env!("CARGO_PKG_VERSION"), "
 Definitions, pronunciations and origins from Wiktionary (CC BY-SA 4.0),
 extracted by wiktextract. Synonyms from Wiktionary and Open English WordNet
-(CC BY 4.0). Word frequencies from FrequencyWords (CC BY-SA 4.0).
+(CC BY 4.0), derived from Princeton WordNet. Word frequencies from
+FrequencyWords (CC BY-SA 4.0).
 Set in EB Garamond (SIL Open Font License 1.1).");
 
 #[derive(PartialEq)]
