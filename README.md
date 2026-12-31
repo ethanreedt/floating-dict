@@ -2,7 +2,7 @@
 
 A small, clean GUI for dictionary lookups including interlinks, synonyms, stylized phonetics, and etymology.
 
-**For Linux desktops running Wayland.** Made for Hyprland and tested on sway too. KDE Plasma, COSMIC and labwc have what it needs, but it has not been tried on them. On GNOME it opens but cannot see the word you have highlighted. X11 is not supported, which rules out XFCE and Cinnamon as they normally run.
+**For Linux desktops running Wayland.** Made for Hyprland, and tested on sway too.
 
 ![The entry for "mammal"](docs/screenshot.png)
 
