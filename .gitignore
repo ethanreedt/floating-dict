@@ -1,4 +1,5 @@
 /target
+/dist
 /demo/*.flac
 /demo/*.ogg
 # Recordings of the whole screen, before cropping.

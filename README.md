@@ -22,7 +22,18 @@ It covers 1,395,300 English headwords.
 
 ## Install
 
-You need Rust 1.88 or newer, Pango 1.56 or newer, Cairo, libxkbcommon, `curl`, `unzip` and `scdoc`.
+Download the program with its dictionary (63 MB) and unpack them into `~/.local`:
+
+```sh
+mkdir -p ~/.local
+curl -fL https://github.com/ethanreedt/floating-dict/releases/latest/download/floating-dict-x86_64-linux.tar.xz | tar -xJ -C ~/.local
+```
+
+It is for 64-bit Intel and AMD computers. It uses Pango 1.56 or newer, Cairo and libxkbcommon, which most Wayland desktops already have. To remove it, delete `fdict` from `~/.local/bin`, `~/.local/share` and `~/.local/share/doc`, `fdict.desktop` from `~/.local/share/applications` and `fdict.1` from `~/.local/share/man/man1`.
+
+### Build it yourself
+
+You need Rust 1.88 or newer, Pango 1.56 or newer, Cairo, libxkbcommon, `curl`, `unzip` and `scdoc`. On Debian and Ubuntu the three libraries are the `-dev` packages.
 
 ```sh
 make data      # build, download 560 MB of sources, compile the dictionary
@@ -96,4 +107,4 @@ Copy [`contrib/config.example`](contrib/config.example) to `~/.config/fdict/conf
 
 ## Licence
 
-The code is under the [MIT licence](LICENSE). The typeface it carries, EB Garamond, is under the [SIL Open Font License](crates/fdict/fonts/OFL.txt). The dictionary it builds contains Wiktionary text and is under CC BY-SA 4.0; see [Data sources](docs/data-sources.md).
+The code is under the [MIT licence](LICENSE). The typeface it carries, EB Garamond, is under the [SIL Open Font License](crates/fdict/fonts/OFL.txt). The dictionary it builds contains Wiktionary text and is under CC BY-SA 4.0. Everyone it draws on is named in the [credits](contrib/CREDITS).

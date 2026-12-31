@@ -5,12 +5,12 @@
 | Source | Used for | Version | Licence |
 | --- | --- | --- | --- |
 | [Wiktionary](https://en.wiktionary.org), as extracted by [wiktextract](https://github.com/tatuylonen/wiktextract) and published at [kaikki.org](https://kaikki.org/dictionary/English/) | Definitions, examples, links, IPA, etymology, synonyms, related words | 30 October 2026, 1,497,827 entries used | CC BY-SA 4.0 and GFDL |
-| [Open English WordNet](https://github.com/globalwordnet/english-wordnet) | Synonyms grouped by meaning | 2026 edition, 91,522 lemmas with synonyms | CC BY 4.0 |
+| [Open English WordNet](https://github.com/globalwordnet/english-wordnet), derived from [Princeton WordNet](https://wordnet.princeton.edu) | Synonyms grouped by meaning | 2026 edition, 91,522 lemmas with synonyms | CC BY 4.0, and the WordNet licence |
 | [FrequencyWords](https://github.com/hermitdave/FrequencyWords) (OpenSubtitles 2018) | Ordering matches, common words first | 1,656,996 counts | CC BY-SA 4.0 |
 
 ## If you share the dictionary
 
-`en.fdict` is adapted from Wiktionary, so sharing it means crediting the sources above and keeping it under CC BY-SA 4.0. This does not affect the code, and using the dictionary yourself needs nothing. `fdict --version` prints the credits.
+`en.fdict` is adapted from Wiktionary, so sharing it means crediting the sources above and keeping it under CC BY-SA 4.0. [`contrib/CREDITS`](../contrib/CREDITS) does that. Send it along with the file, as the download made by `tools/release.sh` does. This does not affect the code, and using the dictionary yourself needs nothing. `fdict --version` prints the credits.
 
 ## What the build changes
 
