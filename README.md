@@ -36,7 +36,7 @@ It is for 64-bit Intel and AMD computers. It uses Pango 1.56 or newer, Cairo and
 You need Rust 1.88 or newer, Pango 1.56 or newer, Cairo, libxkbcommon, `curl`, `unzip` and `scdoc`. On Debian and Ubuntu the three libraries are the `-dev` packages.
 
 ```sh
-make data      # build, download 670 MB of sources, compile the dictionary
+make data      # build, download 880 MB of sources, compile the dictionary
 make install   # to ~/.local; use PREFIX=/usr/local for everyone
 ```
 

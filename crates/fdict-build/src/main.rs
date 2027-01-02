@@ -26,6 +26,10 @@ tools/fetch-sources.sh.
   --sources DIR   where the sources are  [~/.cache/fdict/sources]
   --output FILE   where to write         [~/.local/share/fdict/en.fdict]";
 
+/// Latin, German, Dutch, French, Old English and Old Norse: the languages whose
+/// entries help to explain origins.
+const FOREIGN: [&str; 6] = ["la", "de", "nl", "fr", "ang", "non"];
+
 fn main() -> ExitCode {
     let mut sources = env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
@@ -65,7 +69,7 @@ fn build(sources: &std::path::Path, output: &std::path::Path) -> io::Result<()> 
     };
 
     let dump = open("wiktionary-en.jsonl.gz")?;
-    let latin = open("wiktionary-la.jsonl.gz")?;
+    let foreign = FOREIGN.iter().map(|code| open(&format!("wiktionary-{code}.jsonl.gz"))).collect::<io::Result<Vec<_>>>()?;
     let (thesaurus, frequency) = thread::scope(|s| {
         let t = s.spawn(|| wordnet::load(&sources.join("wordnet")));
         let f = frequency(open("frequency-en.txt")?)?;
@@ -73,14 +77,15 @@ fn build(sources: &std::path::Path, output: &std::path::Path) -> io::Result<()> 
     })?;
     step(&format!("read {} WordNet lemmas, {} word counts", thesaurus.len(), frequency.len()));
 
-    let (mut parts, latin) = thread::scope(|s| {
-        let latin = s.spawn(|| parse_dump(latin, wiktionary::parse_latin));
-        io::Result::Ok((parse_dump(dump, wiktionary::parse)?, latin.join().unwrap()?))
+    let (mut parts, foreign) = thread::scope(|s| {
+        let each = foreign.into_iter().map(|file| parse_dump(file, wiktionary::parse_foreign));
+        let foreign = s.spawn(|| each.collect::<io::Result<Vec<_>>>());
+        io::Result::Ok((parse_dump(dump, wiktionary::parse)?, foreign.join().unwrap()?.into_iter().flatten().collect::<Vec<_>>()))
     })?;
     parts.sort_unstable_by(|a, b| (&a.head, a.seq).cmp(&(&b.head, b.seq)));
-    step(&format!("parsed {} English and {} Latin Wiktionary entries", parts.len(), latin.len()));
-    let explained = wiktionary::explain_origins(&mut parts, &latin);
-    drop(latin);
+    step(&format!("parsed {} English and {} foreign Wiktionary entries", parts.len(), foreign.len()));
+    let explained = wiktionary::explain_origins(&mut parts, &foreign);
+    drop(foreign);
     step(&format!("filled out {explained} bare origins"));
 
     let groups: Vec<&[Part]> = parts.chunk_by(|a, b| a.head == b.head).collect();

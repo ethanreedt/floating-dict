@@ -2,7 +2,7 @@
 
 ![A build step compiles open data into one file, which the app maps into memory and draws in a Wayland window](architecture.svg)
 
-There are two programs. `fdict-build` turns 670 MB of open data into one file, and runs only when you want newer data. `fdict` maps that file, draws a window, and exits when you close it. They share one small library, `fdict-core`, which owns everything the two must agree on.
+There are two programs. `fdict-build` turns 880 MB of open data into one file, and runs only when you want newer data. `fdict` maps that file, draws a window, and exits when you close it. They share one small library, `fdict-core`, which owns everything the two must agree on.
 
 The guiding idea is to do the work at build time. Links are checked, words are ranked, IPA is respelled and text is cleaned once, by a program nobody waits for. What is left at run time is a binary search and some drawing.
 
@@ -60,9 +60,9 @@ flowchart LR
     E --> F[Write beside the old file, then rename]
 ```
 
-The Latin entries are read the same way at the same time. They are not headwords: they only complete the origins that stop at a Latin word, before the records are grouped.
+The entries of six other languages are read the same way at the same time. They are not headwords: they only complete the origins that stop at a foreign word, before the records are ranked.
 
-The full run takes 10 seconds.
+The full run takes 12 seconds and 2.8 GB of memory.
 
 ## The dictionary file
 
