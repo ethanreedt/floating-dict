@@ -65,6 +65,7 @@ fn build(sources: &std::path::Path, output: &std::path::Path) -> io::Result<()> 
     };
 
     let dump = open("wiktionary-en.jsonl.gz")?;
+    let latin = open("wiktionary-la.jsonl.gz")?;
     let (thesaurus, frequency) = thread::scope(|s| {
         let t = s.spawn(|| wordnet::load(&sources.join("wordnet")));
         let f = frequency(open("frequency-en.txt")?)?;
@@ -72,10 +73,14 @@ fn build(sources: &std::path::Path, output: &std::path::Path) -> io::Result<()> 
     })?;
     step(&format!("read {} WordNet lemmas, {} word counts", thesaurus.len(), frequency.len()));
 
-    let mut parts = parse_dump(dump)?;
+    let (mut parts, latin) = thread::scope(|s| {
+        let latin = s.spawn(|| parse_dump(latin, wiktionary::parse_latin));
+        io::Result::Ok((parse_dump(dump, wiktionary::parse)?, latin.join().unwrap()?))
+    })?;
     parts.sort_unstable_by(|a, b| (&a.head, a.seq).cmp(&(&b.head, b.seq)));
-    step(&format!("parsed {} Wiktionary entries", parts.len()));
-    let explained = wiktionary::explain_origins(&mut parts);
+    step(&format!("parsed {} English and {} Latin Wiktionary entries", parts.len(), latin.len()));
+    let explained = wiktionary::explain_origins(&mut parts, &latin);
+    drop(latin);
     step(&format!("filled out {explained} bare origins"));
 
     let groups: Vec<&[Part]> = parts.chunk_by(|a, b| a.head == b.head).collect();
@@ -122,7 +127,7 @@ fn frequency(file: fs::File) -> io::Result<HashMap<String, u32>> {
 }
 
 /// One thread unzips; the rest parse whole blocks of lines.
-fn parse_dump(file: fs::File) -> io::Result<Vec<Part>> {
+fn parse_dump<T: Send>(file: fs::File, parse: fn(&[u8], u64) -> serde_json::Result<Option<T>>) -> io::Result<Vec<T>> {
     const BLOCK: usize = 4 << 20;
     let workers = thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(1).max(1);
     let (send, receive) = mpsc::sync_channel::<(u64, Vec<u8>)>(workers * 2);
@@ -132,13 +137,13 @@ fn parse_dump(file: fs::File) -> io::Result<Vec<Part>> {
             .map(|_| {
                 s.spawn(|| {
                     // Keep receiving after an error, or the reader would block.
-                    let mut parts: serde_json::Result<Vec<Part>> = Ok(Vec::new());
+                    let mut parts: serde_json::Result<Vec<T>> = Ok(Vec::new());
                     loop {
                         let next = receive.lock().unwrap().recv();
                         let Ok((block, bytes)) = next else { return parts };
                         for (i, line) in bytes.split(|&b| b == b'\n').enumerate().filter(|(_, l)| !l.is_empty()) {
                             let Ok(all) = &mut parts else { break };
-                            match wiktionary::parse(line, block << 32 | i as u64) {
+                            match parse(line, block << 32 | i as u64) {
                                 Ok(part) => all.extend(part),
                                 Err(e) => parts = Err(e),
                             }

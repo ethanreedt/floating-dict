@@ -146,7 +146,7 @@ dependencies = [
 
 [[package]]
 name = "fdict"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "cairo-rs",
  "fdict-core",
@@ -158,7 +158,7 @@ dependencies = [
 
 [[package]]
 name = "fdict-build"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "fdict-core",
  "flate2",
@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "fdict-core"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "memmap2",
 ]

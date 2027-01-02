@@ -1,6 +1,6 @@
 # Requirements
 
-Version 0.2.2, 31 December 2026. F13 to F15 came from the owner's first trial of 0.1.0, and F16 to F24 from the next three.
+Version 0.2.3, 2 January 2027. F13 to F15 came from the owner's first trial of 0.1.0, and F16 to F24 from the next three.
 
 ## Purpose
 

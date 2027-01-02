@@ -435,19 +435,18 @@ fn pronunciation(sounds: &[Sound]) -> String {
 }
 
 /// Splits off the flattened family tree that newer dumps put before the prose.
-/// Its last line is the headword itself.
-fn tree_and_prose(e: &Entry) -> (&str, &str) {
+/// Its last line is the headword itself, `own`, after its language.
+fn tree_and_prose<'a>(e: &'a Entry, own: &str) -> (&'a str, &'a str) {
     let text = e.etymology_text.as_str();
     if !text.starts_with("Etymology tree\n") {
         return ("", text);
     }
-    let own = format!("English {}", e.word);
-    let end = text.lines().scan(0, |at, l| { *at += l.len() + 1; Some((*at, l)) }).filter(|(_, l)| l.starts_with(&own)).last();
+    let end = text.lines().scan(0, |at, l| { *at += l.len() + 1; Some((*at, l)) }).filter(|(_, l)| l.starts_with(own)).last();
     end.and_then(|(at, _)| text.split_at_checked(at)).unwrap_or((text, ""))
 }
 
 fn origin(e: &Entry) -> String {
-    let (_, prose) = tree_and_prose(e);
+    let (_, prose) = tree_and_prose(e, &format!("English {}", e.word));
     // What follows this heading is a folded-away list of foreign cognates.
     let prose = prose.split("\ncognates, etc").next().unwrap_or("");
     // Stock text on word forms, whose main word is shown with them.
@@ -488,6 +487,10 @@ impl Term {
         self.word.trim_start_matches('*').starts_with('-')
     }
 
+    fn is_prefix(&self) -> bool {
+        self.word.ends_with('-')
+    }
+
     /// Only our own alphabet has an italic.
     fn shown(&self) -> String {
         if latin(&self.word) { format!("{ITALIC}{}{UPRIGHT}", self.word) } else { self.word.clone() }
@@ -502,7 +505,7 @@ fn latin(word: &str) -> bool {
 /// foreign word like that, returns the word and, when the family tree leaves
 /// no doubt, what it was made from.
 fn roots(e: &Entry) -> Vec<Term> {
-    let (tree, prose) = tree_and_prose(e);
+    let (tree, prose) = tree_and_prose(e, &format!("English {}", e.word));
     let prose = prose.trim().trim_end_matches('.');
     if prose.is_empty() || prose.contains(['“', '\n']) {
         return Vec::new();
@@ -538,14 +541,124 @@ fn meanings(e: &Entry) -> Vec<(Term, String)> {
         let term = e.etymology_links.iter().filter_map(|l| Term::of(l)).find(|t| word == t.word || word == t.named())?;
         // Some affixes repeat themselves: `-ia (“-ia: forming plurals”)`.
         let meaning = meaning.strip_prefix(&term.word).and_then(|m| m.strip_prefix(": ")).unwrap_or(meaning);
-        (!t.expansion.contains('\n') && !meaning.is_empty() && meaning.len() <= 60).then(|| (term, meaning.to_owned()))
+        (!t.expansion.contains('\n') && !meaning.is_empty() && meaning.len() <= BRIEF).then(|| (term, meaning.to_owned()))
     };
     e.etymology_templates.iter().filter_map(meaning).collect()
 }
 
+/// Longer meanings would bury the origin they are put in.
+const BRIEF: usize = 60;
+
+/// A Latin entry, cut down to what helps to explain an English origin.
+pub struct Latin {
+    /// As the page is titled, without the marks on long vowels.
+    page: String,
+    word: String,
+    etymology: serde_json::Value,
+    /// Whether it has a meaning of its own, and is not just a form of a word.
+    defined: bool,
+    meaning: String,
+    /// What it was made from, with the meanings given there.
+    parents: Vec<(Term, String)>,
+}
+
+pub fn parse_latin(line: &[u8], _: u64) -> serde_json::Result<Option<Latin>> {
+    let e: Entry = serde_json::from_slice(line)?;
+    if ["name", "character", "symbol"].contains(&e.pos.as_str()) {
+        return Ok(None);
+    }
+    let marked = e.forms.iter().find(|f| f.tags.iter().any(|t| t == "canonical")).map(|f| f.form.as_str());
+    let word = marked.unwrap_or(&e.word);
+    let sense = e.senses.iter().find(|s| s.form_of.is_empty() && s.alt_of.is_empty() && !s.glosses.is_empty());
+    let mut parents = made_from(&e, word);
+    if let (None, true, Some(main)) = (sense, parents.is_empty(), e.senses.iter().find_map(|s| s.form_of.first())) {
+        parents.push((Term { language: "Latin".into(), word: main.word.clone() }, String::new()));
+    }
+    Ok(Some(Latin {
+        meaning: sense.map(|s| brief(&s.glosses[0])).unwrap_or_default(),
+        defined: sense.is_some(),
+        parents,
+        word: word.to_owned(),
+        etymology: e.etymology_number,
+        page: e.word,
+    }))
+}
+
+/// "A roof." as it would stand in an origin: "roof". Empty if it is too long,
+/// or only names another word.
+fn brief(gloss: &str) -> String {
+    const ARTICLES: [&str; 6] = ["A ", "An ", "The ", "a ", "an ", "the "];
+    const OPENINGS: [&str; 10] = ["Of", "To", "That", "Like", "Having", "Without", "One", "Someone", "Something", "Containing"];
+    let text = clean(gloss.split(';').next().unwrap_or_default()).replace('"', "");
+    let text = ARTICLES.iter().find_map(|a| text.strip_prefix(a)).unwrap_or(&text);
+    // Affixes repeat themselves: `-tor (“-er: forming agent nouns”)`.
+    let text = text.split_once(": ").filter(|(affix, _)| affix.starts_with('-')).map_or(text, |(_, rest)| rest);
+    let text = text.trim_end_matches(['.', ':']);
+    let whole = text.matches('(').count() == text.matches(')').count();
+    if text.len() > BRIEF || !whole || ["synonym of ", "alternative "].iter().any(|r| text.starts_with(r)) {
+        return String::new();
+    }
+    match text.split_once(' ') {
+        Some((first, rest)) if OPENINGS.contains(&first) => format!("{} {rest}", first.to_lowercase()),
+        _ => text.to_owned(),
+    }
+}
+
+/// The parts in a Latin origin that is as plain as `From dulcis (“sweet”) +
+/// -tūdō.` or `See quotus.` Anything less plain is left alone.
+fn made_from(e: &Entry, own: &str) -> Vec<(Term, String)> {
+    let (_, prose) = tree_and_prose(e, &format!("Latin {own}"));
+    let terms: Vec<Term> = e.etymology_links.iter().filter_map(|l| Term::of(l)).filter(|t| t.language == "Latin").collect();
+    let part = |text: &str| {
+        let (word, note) = text.split_once(" (").unwrap_or((text, ")"));
+        // Past a closing bracket, a meaning belongs to some other word.
+        let quote = note.strip_suffix(')')?.split_once('“').filter(|(before, _)| !before.contains(')'));
+        let meaning = quote.and_then(|(_, m)| m.split_once('”')).map_or("", |(m, _)| m);
+        // "From quota pars" says nothing new about "quota".
+        let term = terms.iter().find(|t| t.word == word && word.split(' ').all(|w| w != own))?;
+        Some((term.clone(), brief(meaning)))
+    };
+    let sentence = |text: &str| {
+        let text = text.trim().trim_end_matches('.');
+        let plain = text.strip_prefix("From ").or_else(|| text.strip_prefix("See "));
+        plain.or_else(|| Some(text.split_once("articiple of ")?.1))?.split(" + ").map(part).collect::<Option<Vec<_>>>()
+    };
+    prose.split(". ").find_map(sentence).unwrap_or_default()
+}
+
+/// The Latin entry for a word, unless it could be one of several. With `sole`,
+/// being a form of another word as well counts as one of several.
+fn look_up<'a>(latin: &'a HashMap<&str, Vec<&Latin>>, term: &Term, sole: bool) -> Option<&'a Latin> {
+    if term.language != "Latin" {
+        return None;
+    }
+    let page: String = term.word.chars().map(unmarked).collect();
+    let all = latin.get(page.as_str())?;
+    // Origins often leave out the marks, so a word without any may be any of
+    // those on its page.
+    let fits = || all.iter().filter(|l| page == term.word || l.word == term.word);
+    let defined = fits().any(|l| l.defined);
+    let mut fits = fits().filter(|l| sole || l.defined == defined);
+    let first = fits.next()?;
+    let same = |l: &&Latin| l.defined == defined && if defined { l.etymology == first.etymology } else { l.parents == first.parents };
+    fits.all(same).then_some(first)
+}
+
+/// Latin page titles leave out the marks on long and short vowels.
+fn unmarked(c: char) -> char {
+    const MARKED: &str = "āēīōūȳĀĒĪŌŪȲăĕĭŏŭĂĔĬŎŬ";
+    const PLAIN: &[u8] = b"aeiouyAEIOUYaeiouAEIOU";
+    MARKED.chars().position(|m| m == c).map_or(c, |i| PLAIN[i].into())
+}
+
 /// Finishes the origins that stop at a bare foreign word, with the meaning
-/// that most other origins give for it.
-pub fn explain_origins(parts: &mut [Part]) -> usize {
+/// that most other origins give for it. Latin words that no origin explains
+/// are looked up in the Latin entries.
+pub fn explain_origins(parts: &mut [Part], latin: &[Latin]) -> usize {
+    let mut pages: HashMap<&str, Vec<&Latin>> = HashMap::new();
+    for l in latin {
+        pages.entry(&l.page).or_default().push(l);
+    }
     let mut counts: HashMap<Term, HashMap<String, u32>> = HashMap::new();
     for (term, meaning) in parts.iter_mut().flat_map(|p| p.meanings.drain(..)) {
         *counts.entry(term).or_default().entry(meaning).or_default() += 1;
@@ -553,18 +666,29 @@ pub fn explain_origins(parts: &mut [Part]) -> usize {
     let usual = |term: &Term| counts.get(term)?.iter().max_by_key(|(m, n)| (**n, Reverse(m.len()), Reverse(*m))).map(|(m, _)| m);
     let mut done = 0;
     for p in parts {
-        let Some((last, parents)) = p.roots.split_first() else { continue };
-        let meaning = |t: &Term| match usual(t) {
-            Some(m) if !m.eq_ignore_ascii_case(&p.head) => format!(" (“{m}”)"),
-            _ => String::new(),
-        };
-        let mut more = meaning(last);
-        for (i, t) in parents.iter().enumerate() {
+        let Some((last, tree)) = p.roots.split_first() else { continue };
+        // "From Latin līctor (“lictor (an officer)”)" is no help.
+        let circular = |m: &str| m.split(", ").any(|m| m.split(" (").next().unwrap_or(m).eq_ignore_ascii_case(&p.head));
+        let entry = |t: &Term, sole| look_up(&pages, t, sole).map_or("", |l| &l.meaning);
+        let note = |m: &str| if m.is_empty() || circular(m) { String::new() } else { format!(" (“{m}”)") };
+        let usual = |t: &Term| usual(t).map_or("", String::as_str);
+        let first = |of: [&str; 3]| note(of.into_iter().find(|m| !m.is_empty()).unwrap_or(""));
+
+        let mut more = first([usual(last), entry(last, false), ""]);
+        // A Latin affix may have several meanings, and only one is right here.
+        let vague = |t: &Term| t.language == "Latin" && (t.is_affix() || t.is_prefix());
+        let mut parents: Vec<(&Term, String)> = tree.iter().map(|t| (t, if vague(t) { String::new() } else { note(usual(t)) })).collect();
+        // "plicāre (“to fold”), from plicō (“to fold”)" says it twice.
+        if let Some(l) = look_up(&pages, last, false) && !l.parents.is_empty() && (l.defined || more.is_empty()) {
+            let meaning = |t: &Term, given: &str| if vague(t) { note(given) } else { first([given, usual(t), entry(t, true)]) };
+            parents = l.parents.iter().map(|(t, given)| (t, meaning(t, given))).collect();
+        }
+        for (i, (t, meaning)) in parents.iter().enumerate() {
             more += if i == 0 { ", from " } else { " + " };
             if t.language != last.language {
                 more = more + &t.language + " ";
             }
-            more = more + &t.shown() + &meaning(t);
+            more = more + &t.shown() + meaning;
         }
         if !more.is_empty() {
             let stop = p.origin.ends_with('.');
@@ -620,9 +744,52 @@ mod tests {
         let fluent = part(r##"{"word":"fluent","pos":"adj","senses":[{"glosses":["Flowing."]}],"etymology_text":"From Latin fluēns, from fluō (“to flow”).",
             "etymology_links":[["fluēns","fluens#Latin"],["fluō","fluo#Latin"]],"etymology_templates":[{"name":"m","expansion":"fluō (“to flow”)"}]}"##);
         let mut parts = [fluor, fluent];
-        assert_eq!(explain_origins(&mut parts), 1);
+        assert_eq!(explain_origins(&mut parts, &[]), 1);
         assert_eq!(parts[0].origin, "Borrowed from Latin \x06fluor\x07, from \x06fluō\x07 (“to flow”) + \x06-or\x07.");
         assert_eq!(parts[1].origin, "From Latin \x06fluēns\x07, from \x06fluō\x07 (“to flow”).");
+    }
+
+    #[test]
+    fn a_latin_word_no_origin_explains_is_looked_up() {
+        let latin = |json: &str| parse_latin(json.as_bytes(), 0).unwrap().unwrap();
+        let entries = [
+            latin(r##"{"word":"quota","pos":"noun","etymology_number":"1","etymology_text":"From quota pars. See quotus.",
+                "etymology_links":[["quota pars","quota pars#Latin"],["quotus","quotus#Latin"]],"senses":[{"glosses":["A percentage of yield owed to the authority as a form of taxation"]}]}"##),
+            latin(r##"{"word":"quota","pos":"adj","etymology_number":"2","senses":[{"glosses":["inflection of quotus:"],"form_of":[{"word":"quotus"}]}]}"##),
+            latin(r##"{"word":"quotus","pos":"adj","senses":[{"glosses":["A certain number; how many."]}]}"##),
+            latin(r##"{"word":"arrogantia","pos":"noun","etymology_text":"From arrogāns (“claiming”) + -ia.","etymology_links":[["arrogāns","arrogans#Latin"],["-ia","-ia#Latin"]],
+                "senses":[{"glosses":["arrogance (pride), presumption"]}]}"##),
+            latin(r##"{"word":"pediculus","pos":"noun","etymology_text":"From pēs (“foot”) + -culus (diminutive ending), akin to pedum (“crook”).",
+                "etymology_links":[["pēs","pes#Latin"],["-culus","-culus#Latin"],["pedum","pedum#Latin"]],"senses":[{"glosses":["little foot"]}]}"##),
+            latin(r##"{"word":"liber","pos":"noun","etymology_number":"1","senses":[{"glosses":["book"]}]}"##),
+            latin(r##"{"word":"liber","pos":"adj","etymology_number":"2","forms":[{"form":"līber","tags":["canonical"]}],"senses":[{"glosses":["free"]}]}"##),
+            latin(r##"{"word":"plicare","pos":"verb","forms":[{"form":"plicāre","tags":["canonical"]}],"senses":[{"glosses":["infinitive of plicō"],"form_of":[{"word":"plicō"}]}]}"##),
+        ];
+        let origin = |head: &str, text: &str, word: &str| {
+            let page: String = word.chars().map(unmarked).collect();
+            let mut p = [part(&format!(r##"{{"word":"{head}","pos":"noun","senses":[{{"glosses":["x"]}}],"etymology_text":"{text}","etymology_links":[["{word}","{page}#Latin"]]}}"##))];
+            explain_origins(&mut p, &entries);
+            p[0].origin.replace([ITALIC, UPRIGHT], "")
+        };
+        assert_eq!(origin("quota", "From Latin quota pars; see Latin quota.", "quota"), "From Latin quota pars; see Latin quota, from quotus (“certain number”).");
+        // No meaning that only repeats the headword, and none for an affix.
+        assert_eq!(origin("arrogance", "From Latin arrogantia.", "arrogantia"), "From Latin arrogantia, from arrogāns (“claiming”) + -ia.");
+        assert_eq!(origin("x", "From Latin pediculus.", "pediculus"), "From Latin pediculus (“little foot”), from pēs (“foot”) + -culus.");
+        // Without its marks it could be either word.
+        assert_eq!(origin("x", "From Latin līber.", "līber"), "From Latin līber (“free”).");
+        assert_eq!(origin("x", "From Latin liber.", "liber"), "From Latin liber.");
+        assert_eq!(origin("ply", "From Latin plicāre.", "plicāre"), "From Latin plicāre, from plicō.");
+    }
+
+    #[test]
+    fn latin_meanings_are_cut_to_fit_an_origin() {
+        assert_eq!(brief("A roof."), "roof");
+        assert_eq!(brief("Of or pertaining to the sea; marine"), "of or pertaining to the sea");
+        assert_eq!(brief("Trojan, of Troy"), "Trojan, of Troy");
+        assert_eq!(brief("-er: forming agent nouns"), "forming agent nouns");
+        assert_eq!(brief("dubitancy (doubt; hesitation)"), "");
+        assert_eq!(brief("synonym of obnoxius"), "");
+        assert_eq!(brief(&"long ".repeat(20)), "");
     }
 
     #[test]

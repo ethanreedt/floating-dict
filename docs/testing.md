@@ -12,7 +12,7 @@ make bench     # search times on the installed dictionary
 
 | Level | Covers |
 | --- | --- |
-| Unit tests, 36 | Key folding, search order, misspellings, damaged files, sense numbering, link marking, etymology clean-up, respelling, query editing, settings, history, scrolling, clicking, notes on links, picking a word out of highlighted text, terminal output |
+| Unit tests, 43 | Key folding, search order, misspellings, damaged files, sense numbering, link marking, etymology clean-up, looking up Latin words, respelling, query editing, settings, history, scrolling, clicking, notes on links, picking a word out of highlighted text, terminal output |
 | `tools/ui-test.sh` | Opening, typing, links, back, section jumps, handing a word to a running copy, closing by second run and by Escape, a word sent from another workspace, eight started at once, launch time and frame time |
 | By hand, 29 and 30 December 2026 | See below |
 
@@ -57,6 +57,6 @@ Release build on a Ryzen 7 5800X, NVMe disk, 3,041 fonts installed. Pango's star
 | `fdict --print` with nothing cached, start to exit | 7 ms |
 | Idle for 3 seconds, once the last key press has settled | 0 wakeups, 0 CPU ticks |
 | Memory showing "run" | 56 MB resident, 13 MB private |
-| Compile the dictionary | 6.1 s |
+| Compile the dictionary | 9.5 s |
 
 To see frame times yourself, run `FDICT_TRACE=1 fdict`.
